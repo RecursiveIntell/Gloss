@@ -1,12 +1,8 @@
 name: CI
 
 on:
+  # MSI CI: manual dispatch only. Previous triggers: pull_request, push
   workflow_dispatch:
-  pull_request:
-  push:
-    branches:
-      - master
-      - main
 
 permissions:
   contents: read
@@ -25,7 +21,7 @@ jobs:
   live-ollama-canary:
     # Real downloaded models + actual Rust owners. This does not certify any
     # user-installed model, GPU, native GUI, or complete desktop workflow.
-    runs-on: ubuntu-24.04
+    runs-on: msi
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +49,7 @@ jobs:
   desktop-baseline:
     # Preserve the startup/persistence baseline, then require integrated native
     # UI cases against isolated real Ollama models. Each receipt retains its scope.
-    runs-on: ubuntu-24.04
+    runs-on: msi
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +120,7 @@ jobs:
       fail-fast: false
       matrix:
         repetition: [1, 2, 3]
-    runs-on: ubuntu-24.04
+    runs-on: msi
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -176,7 +172,7 @@ jobs:
           retention-days: 14
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: msi
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -189,7 +185,7 @@ jobs:
       - run: npm run build
 
   native-sanitizers:
-    runs-on: ubuntu-latest
+    runs-on: msi
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -208,7 +204,7 @@ jobs:
           include-hidden-files: true
 
   verify:
-    runs-on: ubuntu-latest
+    runs-on: msi
     timeout-minutes: 60
 
     steps:

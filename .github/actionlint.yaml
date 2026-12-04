@@ -1,0 +1,4 @@
+# Self-hosted runner labels used by this repository (MSI CI runner).
+self-hosted-runner:
+  labels:
+    - msi

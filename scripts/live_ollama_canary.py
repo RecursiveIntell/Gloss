@@ -372,10 +372,14 @@ def execute(root: Path, output: Path, desktop: bool = False,
         owned.install()
         if prebuilt_config is not None and not desktop:
             raise ValueError("--prebuilt-config requires --desktop")
-        if (os.environ.get("GITHUB_ACTIONS") != "true"
-                or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+        # Isolated runners: GitHub-hosted VMs, or the single-use MSI runner (a fresh
+        # container per job, destroyed afterwards; marked by MSI_CI_EPHEMERAL=1).
+        isolated = (os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+                    or (os.environ.get("RUNNER_ENVIRONMENT") == "self-hosted"
+                        and os.environ.get("MSI_CI_EPHEMERAL") == "1"))
+        if (os.environ.get("GITHUB_ACTIONS") != "true" or not isolated
                 or platform.system() != "Linux" or platform.machine() != "x86_64"):
-            raise RuntimeError("This gate requires an isolated GitHub-hosted Linux x86_64 runner")
+            raise RuntimeError("This gate requires an isolated (GitHub-hosted or single-use MSI) Linux x86_64 runner")
         if desktop and (not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS")):
             raise RuntimeError("Desktop mode requires the dbus-run-session and Xvfb outer wrapper")
         prebuilt = None

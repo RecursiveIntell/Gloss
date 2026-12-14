@@ -133,10 +133,13 @@ def collect_desktop_failure_evidence(root: Path) -> dict:
                     deadline = time.monotonic() + 1
                     connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
                     # A stored view cannot redirect the collector into settings or other tables.
+                    # SQLite >= 3.5x authorizes the column DEFAULT expression of any column a
+                    # statement reads; the canonical `messages.created_at DEFAULT (datetime('now'))`
+                    # therefore reports `datetime`. It is a pure function and cannot read tables.
                     connection.set_authorizer(lambda action, first, second, _db, _trigger:
                         sqlite3.SQLITE_OK if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_TRANSACTION)
                         or action == sqlite3.SQLITE_READ and first in ("messages", "prompt_receipts")
-                        or action == sqlite3.SQLITE_FUNCTION and second in ("substr", "length", "count")
+                        or action == sqlite3.SQLITE_FUNCTION and second in ("substr", "length", "count", "datetime")
                         else sqlite3.SQLITE_DENY)
                     connection.execute("BEGIN")
                     latest = connection.execute("SELECT conversation_id FROM messages ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -1199,6 +1202,8 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
         self.sources()
         self.ui.click_text("Select all")
         self.ui.click_text("Delete selected")
+        # Bulk deletion is destructive and now requires an explicit confirmation.
+        self.ui.click('button[aria-label="Confirm delete selected sources"]')
         self.ui.wait(lambda: not self.source_rows() and "Loaded" not in self.ui.text(), label="selected sources deleted")
         self.restart(name)
         self.sources()

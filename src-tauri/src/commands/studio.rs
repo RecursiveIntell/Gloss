@@ -362,7 +362,7 @@ pub async fn generate_studio_output(
         "fallback_receipt": fallback_receipt,
     }))?;
     let source_ids_json = serde_json::to_string(&artifact.source_scope.effective_source_ids)?;
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
 
     let output = StudioOutput {
         id: artifact.receipt_id.clone(),
@@ -556,7 +556,7 @@ fn handle_studio_generation_failure(
                 ),
                 elapsed_ms: failure.elapsed_ms,
                 detail: failure.message,
-                recorded_utc: chrono::Utc::now().to_rfc3339(),
+                recorded_utc: crate::time_compat::now_rfc3339(),
             });
             Ok((None, deterministic_prompt.to_string()))
         }
@@ -612,7 +612,7 @@ pub async fn export_studio_output(
             file_path_redacted: redact_path(&export_path),
             bytes_written,
             sha256: digest,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         })
     })
 }
@@ -973,7 +973,7 @@ async fn run_studio_llm(
             model,
             elapsed_ms: start.elapsed().as_millis(),
             provider_cancelled: false,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         },
     ))
 }

@@ -1,0 +1,14 @@
+[package]
+name = "gloss-chrono-compat-oracle"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Differential oracle: chrono 0.4.45 vs src-tauri/time_compat.rs (jiff). Dev-only; chrono is not part of the shipped graph."
+
+[dependencies]
+chrono = { version = "=0.4.45", features = ["serde"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]

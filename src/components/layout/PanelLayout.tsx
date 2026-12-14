@@ -13,13 +13,14 @@ import { useSourceStore } from "../../stores/sourceStore";
 import { useChatStore } from "../../stores/chatStore";
 import { useNoteStore } from "../../stores/noteStore";
 import { useNotebookStore } from "../../stores/notebookStore";
+import { useUiStore, type InspectorTab } from "../../stores/uiStore";
 import {
   Activity,
   Database,
   FileText,
+  Library,
   MessageSquare,
   PanelLeftClose,
-  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   ScrollText,
@@ -28,12 +29,10 @@ import {
   StickyNote,
 } from "lucide-react";
 
-type InspectorTab = "notes" | "studio" | "prompt" | "evidence" | "receipt" | "diagnostics" | "memory" | "sources";
-
 const PANEL_MIN_WIDTH = 320;
 const PANEL_MAX_WIDTH = 700;
-const LEFT_PANEL_FALLBACK_WIDTH = 320;
-const RIGHT_PANEL_FALLBACK_WIDTH = 560;
+const LEFT_PANEL_FALLBACK_WIDTH = 340;
+const RIGHT_PANEL_FALLBACK_WIDTH = 520;
 
 export function clampPanelWidth(value: unknown, fallback: number): number {
   if (value == null || value === '') return fallback;
@@ -63,6 +62,7 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
   const loadSuggestedQuestions = useChatStore((s) => s.loadSuggestedQuestions);
   const loadNotes = useNoteStore((s) => s.loadNotes);
   const notes = useNoteStore((s) => s.notes);
+  const layoutIntent = useUiStore((s) => s.layoutIntent);
   const [leftWidth, setLeftWidth] = useState(() => readStoredPanelWidth("gloss:layout:leftWidth", LEFT_PANEL_FALLBACK_WIDTH));
   const [rightWidth, setRightWidth] = useState(() => readStoredPanelWidth("gloss:layout:rightWidth", RIGHT_PANEL_FALLBACK_WIDTH));
   const [leftCollapsed, setLeftCollapsed] = useState(() => localStorage.getItem("gloss:layout:leftCollapsed") !== "0");
@@ -116,6 +116,31 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
     localStorage.setItem("gloss:layout:rightCollapsed", rightCollapsed ? "1" : "0");
   }, [rightCollapsed]);
 
+  const openSources = () => {
+    if (compactNow()) setRightCollapsed(true);
+    setLeftCollapsed(false);
+  };
+  const openInspector = (tab?: InspectorTab) => {
+    if (compactNow()) setLeftCollapsed(true);
+    if (tab) setInspectorTab(tab);
+    setRightCollapsed(false);
+  };
+  const focusChat = () => {
+    if (compactNow()) { setLeftCollapsed(true); setRightCollapsed(true); }
+    document.getElementById("gloss-chat-composer")?.focus();
+  };
+
+  // Command palette, shortcuts and drops request panels through the UI store;
+  // each request is consumed once by its sequence number.
+  const consumedIntent = useRef(layoutIntent?.seq ?? 0);
+  useEffect(() => {
+    if (!layoutIntent || layoutIntent.seq === consumedIntent.current) return;
+    consumedIntent.current = layoutIntent.seq;
+    if (layoutIntent.panel === "sources") openSources();
+    else if (layoutIntent.panel === "inspector") openInspector(layoutIntent.tab);
+    else focusChat();
+  }, [layoutIntent]);
+
   const dragActiveRef = useRef(false);
   const dragMoveHandlerRef = useRef<((event: MouseEvent) => void) | null>(null);
   const dragUpHandlerRef = useRef<(() => void) | null>(null);
@@ -131,6 +156,8 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
       dragActiveRef.current = false;
       dragMoveHandlerRef.current = null;
       dragUpHandlerRef.current = null;
@@ -138,6 +165,8 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
     dragActiveRef.current = true;
     dragMoveHandlerRef.current = onMove;
     dragUpHandlerRef.current = onUp;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
@@ -166,68 +195,63 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
     };
   }, []);
 
+  const sourceCount = stats?.source_count ?? 0;
+  const chunkCount = stats?.chunk_count ?? 0;
+
   return (
     <div ref={layoutRef} className="relative flex min-h-0 flex-1 overflow-hidden">
-      <div className="gloss-rail flex shrink-0 flex-col items-center gap-1 border-r py-2">
+      <nav aria-label="Workspace panels" className="gloss-rail flex shrink-0 flex-col items-center gap-1.5 border-r py-2.5">
         <RailAction
           label={leftCollapsed ? "Open sources" : "Close sources"}
           active={!leftCollapsed}
-          count={stats?.source_count ?? 0}
+          count={sourceCount}
           onClick={() => {
-            if (compactNow() && leftCollapsed) setRightCollapsed(true);
-            setLeftCollapsed((collapsed) => !collapsed);
+            if (leftCollapsed) openSources();
+            else setLeftCollapsed(true);
           }}
         >
-          {leftCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+          <Library className="h-[18px] w-[18px]" />
         </RailAction>
-        <RailAction label="Focus chat message" active={false} onClick={() => {
-          if (compactNow()) { setLeftCollapsed(true); setRightCollapsed(true); }
-          document.getElementById("gloss-chat-composer")?.focus();
-        }}>
-          <MessageSquare className="h-4 w-4" />
+        <RailAction label="Focus chat message" active={false} onClick={focusChat}>
+          <MessageSquare className="h-[18px] w-[18px]" />
         </RailAction>
         <div className="flex-1" />
-        {selectedSourceIds.size > 0 && (
-          <span className="gloss-pill px-2 py-1 text-[10px]" title="Scoped sources">
+        {selectedSourceIds.size > 0 && selectedSourceIds.size < sourceCount && (
+          <span className="gloss-chip gloss-chip-accent px-1.5 text-[10px]" title={`${selectedSourceIds.size} sources scoped for chat`}>
             {selectedSourceIds.size}
           </span>
         )}
-      </div>
+      </nav>
       {!leftCollapsed ? (
-        <div className="gloss-panel relative flex shrink-0 flex-col overflow-hidden border-r border-border" style={compact
-          ? { width: leftWidth, maxWidth: "calc(100% - 2 * var(--rail-w))", position: "absolute", left: "var(--rail-w)", top: 0, bottom: 0, zIndex: 30 }
+        <aside aria-label="Sources" className="gloss-panel relative flex shrink-0 flex-col overflow-hidden border-r border-border" style={compact
+          ? { width: leftWidth, maxWidth: "calc(100% - 2 * var(--rail-w))", position: "absolute", left: "var(--rail-w)", top: 0, bottom: 0, zIndex: 30, boxShadow: "var(--shadow-lg)" }
           : { width: leftWidth }}>
           <DrawerHeader
             title="Sources"
-            subtitle={`${stats?.source_count ?? 0} sources · ${stats?.chunk_count ?? 0} chunks`}
+            subtitle={`${sourceCount} ${sourceCount === 1 ? "source" : "sources"} · ${chunkCount.toLocaleString()} chunks`}
             onClose={() => setLeftCollapsed(true)}
             closeSide="left"
           />
           <SourcesPanel notebookId={notebookId} />
-          <div
-            role="separator"
-            tabIndex={0}
-            aria-label="Resize sources panel"
-            aria-orientation="vertical"
-            aria-valuemin={PANEL_MIN_WIDTH}
-            aria-valuemax={PANEL_MAX_WIDTH}
-            aria-valuenow={leftWidth}
-            className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-accent/40 focus:bg-accent/40 focus:outline-none"
-            onMouseDown={(event) => startResize("left", event.clientX)}
+          <ResizeHandle
+            side="left"
+            label="Resize sources panel"
+            value={leftWidth}
+            onMouseDown={(x) => startResize("left", x)}
             onKeyDown={(event) => resizeWithKeyboard("left", event)}
           />
-        </div>
+        </aside>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <ChatPanel key={notebookId} notebookId={notebookId} />
-      </div>
+      </main>
       <div style={{ display: rightCollapsed ? "none" : "contents" }}>
-        <div className="gloss-panel relative flex shrink-0 flex-col overflow-hidden border-l border-border" style={compact
-          ? { width: rightWidth, maxWidth: "calc(100% - 2 * var(--rail-w))", position: "absolute", right: "var(--rail-w)", top: 0, bottom: 0, zIndex: 30 }
+        <aside aria-label="Inspector" className="gloss-panel relative flex shrink-0 flex-col overflow-hidden border-l border-border" style={compact
+          ? { width: rightWidth, maxWidth: "calc(100% - 2 * var(--rail-w))", position: "absolute", right: "var(--rail-w)", top: 0, bottom: 0, zIndex: 30, boxShadow: "var(--shadow-lg)" }
           : { width: rightWidth }}>
           <DrawerHeader
-            title="Inspector Dock"
-            subtitle={`${notes.length} saved notes`}
+            title="Inspector"
+            subtitle={`${notes.length} saved ${notes.length === 1 ? "note" : "notes"}`}
             onClose={() => setRightCollapsed(true)}
             closeSide="right"
           />
@@ -236,36 +260,68 @@ export function PanelLayout({ notebookId }: PanelLayoutProps) {
             activeTab={inspectorTab}
             onTabChange={setInspectorTab}
           />
-          <div
-            role="separator"
-            tabIndex={0}
-            aria-label="Resize inspector dock"
-            aria-orientation="vertical"
-            aria-valuemin={PANEL_MIN_WIDTH}
-            aria-valuemax={PANEL_MAX_WIDTH}
-            aria-valuenow={rightWidth}
-            className="absolute left-0 top-0 h-full w-1 cursor-col-resize hover:bg-accent/40 focus:bg-accent/40 focus:outline-none"
-            onMouseDown={(event) => startResize("right", event.clientX)}
+          <ResizeHandle
+            side="right"
+            label="Resize inspector dock"
+            value={rightWidth}
+            onMouseDown={(x) => startResize("right", x)}
             onKeyDown={(event) => resizeWithKeyboard("right", event)}
           />
-        </div>
+        </aside>
       </div>
-      <div className="gloss-rail flex shrink-0 flex-col items-center gap-1 border-l py-2">
+      <nav aria-label="Inspector panel" className="gloss-rail flex shrink-0 flex-col items-center gap-1.5 border-l py-2.5">
         <RailAction
           label={rightCollapsed ? "Open inspector" : "Close inspector"}
           active={!rightCollapsed}
           count={notes.length}
           onClick={() => {
-            if (compactNow() && rightCollapsed) setLeftCollapsed(true);
-            setRightCollapsed((collapsed) => !collapsed);
+            if (rightCollapsed) openInspector();
+            else setRightCollapsed(true);
           }}
         >
-          {rightCollapsed ? <PanelRightOpen className="h-4 w-4" /> : <StickyNote className="h-4 w-4" />}
+          {rightCollapsed ? <PanelRightOpen className="h-[18px] w-[18px]" /> : <StickyNote className="h-[18px] w-[18px]" />}
         </RailAction>
-      </div>
+      </nav>
     </div>
   );
 }
+
+function ResizeHandle({ side, label, value, onMouseDown, onKeyDown }: {
+  side: "left" | "right";
+  label: string;
+  value: number;
+  onMouseDown: (clientX: number) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  return (
+    <div
+      role="separator"
+      tabIndex={0}
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={PANEL_MIN_WIDTH}
+      aria-valuemax={PANEL_MAX_WIDTH}
+      aria-valuenow={value}
+      title="Drag to resize · Arrow keys adjust"
+      className={`group absolute top-0 z-10 h-full w-2 cursor-col-resize focus:outline-none ${side === "left" ? "-right-1" : "-left-1"}`}
+      onMouseDown={(event) => { event.preventDefault(); onMouseDown(event.clientX); }}
+      onKeyDown={onKeyDown}
+    >
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition-colors group-hover:bg-accent/60 group-focus-visible:bg-accent" />
+    </div>
+  );
+}
+
+const INSPECTOR_TABS = [
+  { id: "notes", label: "Notes", icon: StickyNote },
+  { id: "studio", label: "Studio", icon: Sparkles },
+  { id: "evidence", label: "Evidence", icon: ShieldCheck },
+  { id: "prompt", label: "Prompt", icon: ScrollText },
+  { id: "receipt", label: "Receipt", icon: FileText },
+  { id: "diagnostics", label: "Health", icon: Activity },
+  { id: "memory", label: "Memory", icon: Database },
+  { id: "sources", label: "Sources", icon: Library },
+] as const;
 
 function InspectorDock({
   notebookId,
@@ -281,16 +337,9 @@ function InspectorDock({
     setVisitedTabs((previous) => new Set([...previous, tab]));
     onTabChange(tab);
   };
-  const tabs = [
-    { id: "notes", label: "Notes", icon: <StickyNote className="h-3.5 w-3.5" /> },
-    { id: "studio", label: "Studio", icon: <Sparkles className="h-3.5 w-3.5" /> },
-    { id: "evidence", label: "Evidence", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-    { id: "prompt", label: "Prompt", icon: <ScrollText className="h-3.5 w-3.5" /> },
-    { id: "receipt", label: "Receipt", icon: <FileText className="h-3.5 w-3.5" /> },
-    { id: "diagnostics", label: "Health", icon: <Activity className="h-3.5 w-3.5" /> },
-    { id: "memory", label: "Memory", icon: <Database className="h-3.5 w-3.5" /> },
-    { id: "sources", label: "Sources", icon: <PanelLeftOpen className="h-3.5 w-3.5" /> },
-  ] as const;
+  // An externally requested tab (command palette) must also mount its panel.
+  if (!visitedTabs.has(activeTab)) setVisitedTabs((previous) => new Set([...previous, activeTab]));
+  const tabs = INSPECTOR_TABS;
   const panels: Record<InspectorTab, ReactNode> = {
     notes: <NotesPanel key={notebookId} notebookId={notebookId} />,
     studio: <StudioPanel notebookId={notebookId} />,
@@ -304,41 +353,45 @@ function InspectorDock({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div role="tablist" aria-label="Inspector" className="flex shrink-0 overflow-x-auto border-b border-border bg-bg-secondary/70">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`inspector-tab-${tab.id}`}
-            aria-controls={`inspector-panel-${tab.id}`}
-            aria-selected={activeTab === tab.id}
-            tabIndex={activeTab === tab.id ? 0 : -1}
-            title={tab.label}
-            aria-label={`Inspector tab: ${tab.label}`}
-            onClick={() => activateTab(tab.id)}
-            onKeyDown={(event) => {
-              const index = tabs.findIndex((candidate) => candidate.id === tab.id);
-              const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
-                : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
-                : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
-              if (next === null) return;
-              event.preventDefault();
-              activateTab(tabs[next].id);
-              document.getElementById(`inspector-tab-${tabs[next].id}`)?.focus();
-            }}
-            className={`flex h-9 shrink-0 items-center justify-center gap-1 px-2 text-[11px] focus-visible:outline focus-visible:outline-accent ${
-              activeTab === tab.id ? "bg-bg-tertiary text-text" : "text-text-muted hover:text-text"
-            }`}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        ))}
+      <div role="tablist" aria-label="Inspector" className="flex shrink-0 gap-0.5 overflow-x-auto border-b border-border px-1.5">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`inspector-tab-${tab.id}`}
+              aria-controls={`inspector-panel-${tab.id}`}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              title={tab.label}
+              aria-label={`Inspector tab: ${tab.label}`}
+              onClick={() => activateTab(tab.id)}
+              onKeyDown={(event) => {
+                const index = tabs.findIndex((candidate) => candidate.id === tab.id);
+                const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
+                  : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
+                  : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
+                if (next === null) return;
+                event.preventDefault();
+                activateTab(tabs[next].id);
+                document.getElementById(`inspector-tab-${tabs[next].id}`)?.focus();
+              }}
+              className={`gloss-tab flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-t px-2.5 text-[12px] font-medium transition-colors ${
+                selected ? "text-text" : "text-text-muted hover:text-text"
+              }`}
+            >
+              <Icon className={`h-3.5 w-3.5 ${selected ? "text-accent" : ""}`} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
       {tabs.map((tab) => (
         <div key={tab.id} role="tabpanel" id={`inspector-panel-${tab.id}`} aria-labelledby={`inspector-tab-${tab.id}`}
-          hidden={activeTab !== tab.id} tabIndex={0} className="min-h-0 flex-1 overflow-hidden">
+          hidden={activeTab !== tab.id} tabIndex={0} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
           {(visitedTabs.has(tab.id) || activeTab === tab.id) ? panels[tab.id] : null}
         </div>
       ))}
@@ -386,24 +439,22 @@ function DrawerHeader({
   onClose: () => void;
 }) {
   return (
-    <div className="gloss-panel-header flex shrink-0 items-center gap-2 px-3 py-2">
+    <div className="gloss-panel-header flex shrink-0 items-center gap-2 px-3.5 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="gloss-serif truncate text-[17px] text-text">{title}</div>
-        <div className="gloss-mono truncate text-[10px] uppercase tracking-[0.03em] text-text-muted">
-          {subtitle}
-        </div>
+        <h2 className="gloss-serif truncate text-[19px] leading-tight text-text">{title}</h2>
+        <div className="gloss-eyebrow mt-0.5 truncate">{subtitle}</div>
       </div>
       <button
         type="button"
         onClick={onClose}
-        className="rounded border border-border p-1 text-text-muted hover:bg-bg-tertiary hover:text-text"
+        className="gloss-icon-btn"
         title={`Close ${title.toLowerCase()}`}
         aria-label={`Close ${title.toLowerCase()}`}
       >
         {closeSide === "left" ? (
-          <PanelLeftClose className="h-3.5 w-3.5" />
+          <PanelLeftClose className="h-4 w-4" />
         ) : (
-          <PanelRightClose className="h-3.5 w-3.5" />
+          <PanelRightClose className="h-4 w-4" />
         )}
       </button>
     </div>

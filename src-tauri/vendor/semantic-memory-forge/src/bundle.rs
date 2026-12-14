@@ -348,7 +348,7 @@ impl EvidenceBundle {
             replay_handle: None,
             source_envelope_id: None,
             claim_ids: Vec::new(),
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at: crate::time_compat::now_rfc3339(),
             comparability_snapshot_version: None,
             metadata: None,
         }

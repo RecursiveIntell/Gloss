@@ -631,7 +631,7 @@ impl AppState {
             conversation_id: conversation_id.to_string(),
             message_id: message_id.to_string(),
             payload,
-            recorded_at: chrono::Utc::now().to_rfc3339(),
+            recorded_at: crate::time_compat::now_rfc3339(),
         };
         if crate::chat_limits::serialized_bytes(&event)
             > crate::chat_limits::CHAT_STREAM_REPLAY_BYTES
@@ -1323,7 +1323,7 @@ pub struct ActiveCounterGuard {
 impl ActiveCounterGuard {
     pub fn new(counter: &Arc<AtomicU32>, label: &'static str) -> Self {
         let active = counter
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                 current.checked_add(1)
             })
             .is_ok();
@@ -1348,7 +1348,7 @@ impl Drop for ActiveCounterGuard {
         }
         if self
             .counter
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                 current.checked_sub(1)
             })
             .is_err()

@@ -991,7 +991,7 @@ pub(crate) fn effective_decoding_settings(
         },
         unsupported_fields,
         provider_capability: capability,
-        recorded_at: chrono::Utc::now().to_rfc3339(),
+        recorded_at: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -1724,6 +1724,13 @@ pub async fn send_message(
         created_at: String::new(),
     };
     state.with_notebook_db_write(&notebook_id, |db| db.insert_message(&user_msg))?;
+    // Presentation metadata only: a title/recency write failure must never
+    // block or fail the chat turn whose user message is already persisted.
+    if let Err(error) = state.with_notebook_db_write(&notebook_id, |db| {
+        db.touch_conversation_after_user_turn(&conversation_id, &query)
+    }) {
+        tracing::warn!(conversation_id = %conversation_id, error = %error, "Failed to update conversation title/recency");
+    }
     persist_chat_attempt_status(
         &state,
         &notebook_id,

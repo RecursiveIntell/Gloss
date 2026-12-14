@@ -321,7 +321,7 @@ fn extract_xlsx(source: &Source, path: &Path) -> Result<String, GlossError> {
     require_entry(&mut archive, source, "[Content_Types].xml")?;
     let shared_strings = if archive
         .file_names()
-        .any(|name| name == "xl/sharedStrings.xml")
+        .any(|name| matches!(name, Ok(name) if name == "xl/sharedStrings.xml"))
     {
         let xml = read_zip_text_entry(&mut archive, source, "xl/sharedStrings.xml")?;
         xml_text_groups(source, &xml, &["t"], &["rPh"], &["si"], true)?
@@ -700,7 +700,13 @@ fn open_document_archive(source: &Source, path: &Path) -> Result<ZipArchive<File
         ));
     }
     for name in archive.file_names() {
-        if !is_safe_zip_entry_name(name) {
+        let name = name.map_err(|e| {
+            extraction_error(
+                source,
+                &format!("document archive contains unreadable entry name: {e}"),
+            )
+        })?;
+        if !is_safe_zip_entry_name(&name) {
             return Err(extraction_error(
                 source,
                 &format!("document archive contains unsafe entry name: {name}"),

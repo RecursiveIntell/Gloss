@@ -19,8 +19,9 @@ const priorAnswer: Message = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(invoke).mockImplementation(async (_command, args) =>
-    (args as { messageId?: string } | undefined)?.messageId);
+  vi.mocked(invoke).mockImplementation(async (command, args) =>
+    command === 'list_conversations' ? [{ id: 'conv-1', title: 'Persisted title' }]
+      : (args as { messageId?: string } | undefined)?.messageId);
   useNotebookStore.setState({ activeNotebookId: 'nb-1', activationStatus: 'confirmed' });
   useChatStore.setState({
     activeConversationId: 'conv-1', messages: [priorUser, priorAnswer],
@@ -37,7 +38,7 @@ describe('rerun request identity', () => {
     const first = useChatStore.getState();
     const cancelledUser = first.messages[2];
     const firstAssistantId = first.streamingMessageId!;
-    expect(invoke).toHaveBeenLastCalledWith('send_message', expect.objectContaining({
+    expect(invoke).toHaveBeenNthCalledWith(1, 'send_message', expect.objectContaining({
       messageId: firstAssistantId, userMessageId: cancelledUser.id,
       historyBeforeUserMessageId: undefined,
     }));
@@ -50,7 +51,7 @@ describe('rerun request identity', () => {
     await useChatStore.getState().sendMessage('nb-1', 'Replacement question', { kind: 'none' }, 'model', cancelledUser.id);
     const rerun = useChatStore.getState();
     const replacementUser = rerun.messages[3];
-    expect(invoke).toHaveBeenLastCalledWith('send_message', {
+    expect(invoke).toHaveBeenNthCalledWith(3, 'send_message', {
       notebookId: 'nb-1', conversationId: 'conv-1', query: 'Replacement question',
       sourceScope: { kind: 'none' }, model: 'model', messageId: rerun.streamingMessageId,
       style: undefined, customGoal: undefined, responseLength: undefined,
@@ -67,13 +68,15 @@ describe('rerun request identity', () => {
     useChatStore.setState({ style: 'custom', customGoal: 'Be concise', responseLength: 'short' });
     await useChatStore.getState().sendMessage('nb-1', 'New question', { kind: 'explicit', ids: ['source-1'] }, 'chosen-model');
     const state = useChatStore.getState();
-    expect(invoke).toHaveBeenLastCalledWith('send_message', {
+    expect(invoke).toHaveBeenNthCalledWith(1, 'send_message', {
       notebookId: 'nb-1', conversationId: 'conv-1', query: 'New question',
       sourceScope: { kind: 'explicit', ids: ['source-1'] }, model: 'chosen-model',
       messageId: state.streamingMessageId, style: 'custom', customGoal: 'Be concise',
       responseLength: 'short', historyBeforeUserMessageId: undefined,
       userMessageId: state.messages[2].id,
     });
+    expect(invoke).toHaveBeenNthCalledWith(2, 'list_conversations', { notebookId: 'nb-1' });
+    await vi.waitFor(() => expect(useChatStore.getState().conversations).toEqual([{ id: 'conv-1', title: 'Persisted title' }]));
     expect(state.messages.slice(0, 2)).toEqual([priorUser, priorAnswer]);
     expect(state.isStreaming).toBe(true);
     expect(state.streamingError).toBeNull();

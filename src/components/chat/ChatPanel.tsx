@@ -7,26 +7,29 @@ import { useNotebookStore } from "../../stores/notebookStore";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { SourceViewerModal } from "../sources/SourceViewerModal";
 import {
-  Send,
+  ArrowUp,
   Plus,
-  MessageSquare,
   Loader2,
   AlertCircle,
-  BookMarked,
   BookmarkPlus,
   Trash2,
-  StopCircle,
+  Square,
   RotateCcw,
   Copy,
+  Check,
   FileEdit,
   ShieldCheck,
   ShieldAlert,
   ChevronDown,
   ChevronRight,
   RefreshCw,
+  Sparkles,
+  ArrowDown,
+  MessageCircleQuestion,
+  Filter,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import type { ChatEvidenceDisclosure, Citation, Message } from "../../lib/types";
+import type { ChatEvidenceDisclosure, Citation, CitationAnchorV1, Message } from "../../lib/types";
 
 import { parseAssistantPayload } from "../../lib/chatEvidence";
 
@@ -184,6 +187,14 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
     if (streamingError) cancelNavigation();
   }, [streamingError]);
 
+  // Keep the auto-growing composer in step with programmatic draft changes
+  // (send clears it, Edit/suggestion fill it).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const composer = document.getElementById("gloss-chat-composer");
+    if (composer instanceof HTMLTextAreaElement) autoGrow(composer);
+  }, [input]);
+
   useEffect(() => {
     if (!activeConversationId) return;
     void replayChatEvents(notebookId, activeConversationId)
@@ -328,7 +339,7 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
     <div className="flex h-full flex-col">
       {/* Header */}
       <div className="gloss-panel-header flex shrink-0 flex-wrap items-center gap-2 px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <button
             onClick={() => {
               cancelNavigation();
@@ -336,9 +347,10 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
               return createConversation(notebookId);
             }}
             disabled={isStreaming}
-            className="flex items-center gap-1 rounded border border-accent/35 bg-accent/15 px-2 py-1 text-xs text-accent hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-btn gloss-btn-sm border-accent/40 bg-accent/12 text-accent hover:!border-accent/70 hover:!bg-accent/20 hover:!text-accent"
+            title="Start a new conversation (Ctrl/⌘ N)"
           >
-            <Plus className="w-3 h-3" /> New Chat
+            <Plus className="h-3.5 w-3.5" /> New Chat
           </button>
           {conversations.length > 0 && (
             <select
@@ -354,12 +366,13 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
                   loadMessages(notebookId, id);
                 }
               }}
-              className="rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+              className="gloss-select h-[26px] min-w-0 max-w-[280px] flex-1 basis-40 text-xs"
+              title={conversations.find((c) => c.id === activeConversationId)?.title || undefined}
             >
               <option value="">Select conversation</option>
               {conversations.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.title || `Chat ${c.id.slice(0, 8)}`}
+                  {conversationLabel(c)}
                 </option>
               ))}
             </select>
@@ -368,64 +381,80 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             <button
               onClick={handleDeleteConversation}
               disabled={isStreaming}
-              className="flex items-center gap-1 rounded border border-border bg-bg-secondary px-2 py-1 text-xs text-text-secondary hover:bg-error/15 hover:text-error disabled:cursor-not-allowed disabled:opacity-50"
+              className="gloss-icon-btn h-[26px] w-[26px] hover:!bg-error/15 hover:!text-error"
               title="Delete conversation"
+              aria-label="Delete conversation"
             >
-              <Trash2 className="w-3 h-3" /> Delete
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-        <select
-          value={`${settings["default_provider"] || ""}::${activeModel}`}
-          disabled={isStreaming || selectionPending}
-          aria-label="Chat model and provider"
-          onChange={(e) => {
-            const [nextProvider, ...modelParts] = e.target.value.split("::");
-            const nextModel = modelParts.join("::");
-            if (nextProvider) void selectModel(nextProvider, nextModel).catch(() => undefined);
-          }}
-          className="min-w-0 max-w-full basis-48 grow rounded-full border border-border bg-bg-tertiary px-3 py-1 text-xs text-text focus:border-accent focus:outline-none"
-        >
-          {!models.some((m) => m.provider_id === settings["default_provider"] && m.id === activeModel) && (
-            <option value={`${settings["default_provider"] || ""}::${activeModel}`} disabled>
-              {activeModel ? `${activeModel} (unavailable)` : "Select a model"}
-            </option>
-          )}
-          {models.length > 0 ? (
-            models.map((m) => (
-              <option
-                key={`${m.provider_id}::${m.id}`}
-                value={`${m.provider_id}::${m.id}`}
-                disabled={!m.available || m.stale}
-              >
-                {m.display_name} ({m.provider_id}
-                {!m.available || m.stale ? ", unavailable" : ""})
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <select
+            value={`${settings["default_provider"] || ""}::${activeModel}`}
+            disabled={isStreaming || selectionPending}
+            aria-label="Chat model and provider"
+            onChange={(e) => {
+              const [nextProvider, ...modelParts] = e.target.value.split("::");
+              const nextModel = modelParts.join("::");
+              if (nextProvider) void selectModel(nextProvider, nextModel).catch(() => undefined);
+            }}
+            className="gloss-select h-[26px] min-w-0 max-w-[240px] text-xs"
+          >
+            {!models.some((m) => m.provider_id === settings["default_provider"] && m.id === activeModel) && (
+              <option value={`${settings["default_provider"] || ""}::${activeModel}`} disabled>
+                {activeModel ? `${activeModel} (unavailable)` : "Select a model"}
               </option>
-            ))
-          ) : (
-            <option value={`::${activeModel}`}>{activeModel}</option>
-          )}
-        </select>
-        <button
-          onClick={() => refreshModels()}
-          disabled={modelsLoading}
-          className="rounded-full border border-border bg-bg-tertiary p-1 text-text-muted hover:bg-bg-tertiary/80 hover:text-text disabled:opacity-50"
-          title="Refresh model list from providers"
-        >
-          <RefreshCw className={`w-3 h-3 ${modelsLoading ? "animate-spin" : ""}`} />
-        </button>
-        <select
-          value={style}
-          onChange={(e) => setStyle(e.target.value)}
-          disabled={isStreaming}
-          className="rounded-full border border-border bg-bg-tertiary px-2 py-1 text-xs text-text focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          title="Conversational style"
-          aria-label="Conversational style"
-        >
-          <option value="default">Default</option>
-          <option value="learning_guide">Learning Guide</option>
-          <option value="custom">Custom</option>
-        </select>
+            )}
+            {models.length > 0 ? (
+              models.map((m) => (
+                <option
+                  key={`${m.provider_id}::${m.id}`}
+                  value={`${m.provider_id}::${m.id}`}
+                  disabled={!m.available || m.stale}
+                >
+                  {m.display_name} ({m.provider_id}
+                  {!m.available || m.stale ? ", unavailable" : ""})
+                </option>
+              ))
+            ) : (
+              <option value={`::${activeModel}`}>{activeModel}</option>
+            )}
+          </select>
+          <button
+            onClick={() => refreshModels()}
+            disabled={modelsLoading}
+            className="gloss-icon-btn h-[26px] w-[26px]"
+            title="Refresh model list from providers"
+            aria-label="Refresh model list from providers"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${modelsLoading ? "animate-spin" : ""}`} />
+          </button>
+          <select
+            value={style}
+            onChange={(e) => setStyle(e.target.value)}
+            disabled={isStreaming}
+            className="gloss-select h-[26px] text-xs"
+            title="Conversational style"
+            aria-label="Conversational style"
+          >
+            <option value="default">Default</option>
+            <option value="learning_guide">Learning Guide</option>
+            <option value="custom">Custom</option>
+          </select>
+          <select
+            value={responseLength}
+            onChange={(e) => setResponseLength(e.target.value)}
+            disabled={isStreaming}
+            className="gloss-select h-[26px] text-xs"
+            title="Response length"
+            aria-label="Response length"
+          >
+            <option value="default">Default Length</option>
+            <option value="short">Short</option>
+            <option value="long">Long</option>
+          </select>
+        </div>
         {style === "custom" && (
           <input
             type="text"
@@ -434,63 +463,52 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             placeholder="Custom goal (e.g. You are a code reviewer...)"
             aria-label="Custom conversation goal"
             disabled={isStreaming}
-            className="min-w-[180px] rounded-full border border-border bg-bg-tertiary px-2 py-1 text-xs text-text placeholder:text-text-muted focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-input h-[26px] w-full text-xs"
           />
         )}
-        <select
-          value={responseLength}
-          onChange={(e) => setResponseLength(e.target.value)}
-          disabled={isStreaming}
-          className="rounded-full border border-border bg-bg-tertiary px-2 py-1 text-xs text-text focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          title="Response length"
-          aria-label="Response length"
-        >
-          <option value="default">Default Length</option>
-          <option value="short">Short</option>
-          <option value="long">Long</option>
-        </select>
       </div>
 
       {(selectionPending || selectionError) && (
-        <p role={selectionError ? "alert" : "status"} className={`px-4 py-2 text-xs ${selectionError ? "text-error" : "text-text-muted"}`}>
+        <p role={selectionError ? "alert" : "status"} className={`flex items-center gap-2 border-b border-border px-4 py-1.5 text-xs ${selectionError ? "bg-error/8 text-error" : "text-text-muted"}`}>
           {selectionPending ? "Saving model selection…" : selectionError}
         </p>
       )}
 
-      <div className="border-b border-border bg-bg-secondary/80 px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="gloss-mono text-[10px] uppercase tracking-[0.04em] text-text-muted">Scope</span>
-          <span className={`rounded px-1.5 py-0.5 ${
-            scopeMode === "none" || sourceListDegraded ? "bg-warning/15 text-warning" : "gloss-pill-accent text-text-secondary"
-          }`}>
+      <div className="border-b border-border px-4 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <Filter className="h-3 w-3 text-text-muted" aria-hidden="true" />
+          <span className="gloss-eyebrow">Scope</span>
+          <span className={`gloss-chip ${
+            scopeMode === "none" || sourceListDegraded ? "gloss-chip-warn" : "gloss-chip-accent"
+          }`} title={scopeMode === "all" ? "Every ready source is searched" : scopeMode === "explicit" ? "Only the selected sources are searched" : "No sources are searched"}>
             {scopeMode}
           </span>
-          <span className="text-text-muted">
+          <span className="gloss-mono text-[11px] text-text-muted">
             {selectedSourceIds.size}/{sources.length} selected
           </span>
           {invalidSelectedCount > 0 && (
-            <span className="rounded bg-error/15 px-1.5 py-0.5 text-error">
+            <span className="gloss-chip gloss-chip-bad">
               {invalidSelectedCount} invalid
             </span>
           )}
           {unreadySelectedCount > 0 && (
-            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">
+            <span className="gloss-chip gloss-chip-warn">
               {unreadySelectedCount} not ready
             </span>
           )}
           {unindexedSelectedCount > 0 && (
-            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">
+            <span className="gloss-chip gloss-chip-warn">
               {unindexedSelectedCount} dense missing
             </span>
           )}
           {projectionProblemCount > 0 && (
-            <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">
+            <span className="gloss-chip gloss-chip-warn">
               {projectionProblemCount} projection pending
             </span>
           )}
           {sourceListDegraded && (
-            <span className="flex items-center gap-1 text-warning">
-              <AlertCircle className="w-3 h-3" />
+            <span className="flex min-w-0 items-center gap-1 text-[11px] text-warning">
+              <AlertCircle className="h-3 w-3 shrink-0" />
               {sourceListStatus === "error"
                 ? sourceListError || "Source list unavailable. Chat will use your retrieval choice."
                 : sourceListStatus === "partial"
@@ -499,7 +517,7 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             </span>
           )}
           {scopeMode === "none" && !sourceListDegraded && (
-            <span className="text-warning">
+            <span className="text-[11px] text-warning">
               Selected scope has no valid sources; retrieval will stay empty.
             </span>
           )}
@@ -507,10 +525,11 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
       </div>
 
       {/* Messages */}
-      <div className="flex h-7 shrink-0 justify-end px-5">
+      <div className="pointer-events-none relative z-10 flex h-0 shrink-0 justify-center">
         {!atBottom && messages.length > 0 && (
           <button type="button" aria-label="Jump to latest" onClick={jumpToLatest}
-            className="rounded px-2 text-xs text-accent hover:bg-bg-secondary">
+            className="gloss-btn gloss-btn-sm pointer-events-auto absolute top-2 rounded-full shadow-[var(--shadow-md)]">
+            <ArrowDown className="h-3.5 w-3.5" />
             Jump to latest
           </button>
         )}
@@ -525,23 +544,31 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             cancelNavigation();
           }
         }}
-        className="gloss-chat-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        className="gloss-chat-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-5">
         {messages.length === 0 && !isStreaming && (
-          <div className="mt-12 w-full text-center">
-            <MessageSquare className="mx-auto mb-3 h-10 w-10 text-text-muted" />
-            <p className="gloss-serif mb-4 text-xl text-text">
+          <div className="gloss-chat-column gloss-rise mt-[8vh] px-2">
+            <span className="gloss-mark mb-4 h-10 w-10">
+              <Sparkles className="h-5 w-5" />
+            </span>
+            <p className="gloss-serif text-[34px] leading-tight text-text">
               Ask a question about your sources
             </p>
+            <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-text-muted">
+              {sources.length === 0
+                ? "This notebook has no sources yet. Open Sources to upload files, paste text, or add a URL — or just chat without retrieval."
+                : `Answers draw on ${scopeMode === "explicit" ? `${selectedSourceIds.size} selected` : scopeMode === "none" ? "no" : `all ${sources.length}`} source${(scopeMode === "explicit" ? selectedSourceIds.size : sources.length) === 1 ? "" : "s"} and cite the passages they use.`}
+            </p>
             {suggestedQuestions.length > 0 && (
-              <div className="flex flex-wrap gap-2 justify-center">
-                {suggestedQuestions.map((q, _i) => (
+              <div className="mt-6 grid gap-2 sm:grid-cols-2">
+                {suggestedQuestions.map((q) => (
                   <button
                     key={q}
                     aria-label={`Suggested question: ${q}`}
                     onClick={() => handleSuggestionClick(q)}
-                    className="rounded-full border border-border bg-bg-secondary px-3 py-1.5 text-xs text-text-secondary hover:bg-bg-tertiary hover:text-text"
+                    className="gloss-suggestion"
                   >
-                    {q}
+                    <MessageCircleQuestion className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                    <span>{q}</span>
                   </button>
                 ))}
               </div>
@@ -596,38 +623,39 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             ? <StreamingMessage content={streamingContent} /> : null)}
         </MessageRowContext.Provider>
 
-        {backgroundStream && <p role="status" className="p-3 text-xs text-text-muted">A response is finishing in another notebook. Stop it or wait before sending here.</p>}
+        {backgroundStream && <p role="status" className="gloss-chat-column gloss-callout gloss-callout-warn">A response is finishing in another notebook. Stop it or wait before sending here.</p>}
         {isStreaming && !backgroundStream && !streamingContent && (
-          <div className="flex w-full justify-start">
-            <div role="status" className="gloss-assistant-bubble flex items-center gap-2 px-3 py-2 text-sm text-text-secondary">
-              <Loader2 className="w-4 h-4 text-text-muted animate-spin" />
-              <span>{streamingStatusLabel}</span>
+          <div className="gloss-chat-column flex justify-start">
+            <div role="status" className="gloss-assistant-bubble flex max-w-full items-center gap-3 px-3.5 py-2.5 text-[13px] text-text-secondary">
+              <span className="gloss-typing" aria-hidden="true"><span /><span /><span /></span>
+              <span className="min-w-0 break-words">{streamingStatusLabel}</span>
             </div>
           </div>
         )}
 
         {isStreaming && streamingContent && streamingStatus && streamingStatus.phase !== "streaming" && (
-          <div className="flex w-full justify-start">
-            <div className="rounded border border-border bg-bg-secondary px-2 py-1 text-xs text-text-muted">
+          <div className="gloss-chat-column flex justify-start">
+            <div className="flex items-center gap-2 rounded-full border border-border bg-bg-secondary px-2.5 py-1 text-[11px] text-text-muted">
+              <Loader2 className="h-3 w-3 animate-spin" />
               {streamingStatusLabel}
             </div>
           </div>
         )}
 
         {streamingStatus && streamingStatus.truncated && (
-          <div className="flex w-full justify-start">
-            <div className="flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
-              <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+          <div className="gloss-chat-column flex justify-start">
+            <div className="gloss-callout gloss-callout-warn">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
               <span>Context budgeted: prompt exceeded model window and was truncated to fit.</span>
             </div>
           </div>
         )}
 
         {streamingError && (
-          <div className="flex w-full justify-start">
-            <div role="alert" className="flex max-w-[82%] items-start gap-2 rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-sm text-error">
-              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <span>{streamingError}</span>
+          <div className="gloss-chat-column flex justify-start">
+            <div role="alert" className="gloss-callout gloss-callout-bad max-w-[88%] text-[13px]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-error" />
+              <span className="break-words">{streamingError}</span>
             </div>
           </div>
         )}
@@ -635,44 +663,49 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
       </div>
 
       {/* Input */}
-      <div className="gloss-input-dock px-5 py-3">
-        <div className="gloss-input-shell flex w-full items-center gap-2 p-2">
-          <textarea
-            id="gloss-chat-composer"
-            rows={2}
-            aria-label="Chat message"
-            aria-describedby="gloss-chat-shortcuts"
-            value={input}
-            onChange={(e) => {
-              const value = e.target.value;
-              setDraft((current) => ({ ...current, input: value, restoreToken: null }));
-            }}
-            onKeyDown={(e) => {
-              if (shouldSubmitChat(e.key, e.shiftKey, e.nativeEvent.isComposing, e.keyCode)) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder="Ask about your sources..."
-            disabled={isStreaming}
-            className="min-w-0 max-h-48 flex-1 resize-y rounded bg-transparent px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:outline-none disabled:opacity-50"
-          />
-          <button
-            onClick={isStreaming ? handleStop : handleSend}
-            disabled={!isStreaming && (!input.trim() || selectionPending)}
-            className="rounded-lg bg-accent p-2 text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-            title={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send"}
-            aria-label={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send message"}
-          >
-            {isStreaming ? <StopCircle className="w-4 h-4" /> : <Send className="w-4 h-4" />}
-          </button>
-        </div>
-        <p id="gloss-chat-shortcuts" className="mt-1 text-[10px] text-text-muted">Enter to send · Shift+Enter for a new line</p>
-        {editingUserMessageId && (
-          <div className="mx-auto mt-1 max-w-[900px] text-[10px] text-text-muted">
-            Rerun uses the conversation before this question. All saved turns are retained.
+      <div className="gloss-input-dock px-5 pb-3 pt-2">
+        <div className="gloss-chat-column">
+          {editingUserMessageId && (
+            <div className="mb-2 flex items-center gap-2 rounded-[var(--radius-md)] border border-accent/35 bg-accent/10 px-3 py-1.5 text-[11.5px] text-text-secondary">
+              <FileEdit className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span className="min-w-0 flex-1">Rerun uses the conversation before this question. All saved turns are retained.</span>
+              <button type="button" className="text-text-muted hover:text-text" onClick={() => setDraft({ ...emptyDraft })}>Cancel</button>
+            </div>
+          )}
+          <div className="gloss-input-shell flex w-full items-end gap-2 p-2 pl-3">
+            <textarea
+              id="gloss-chat-composer"
+              rows={1}
+              aria-label="Chat message"
+              aria-describedby="gloss-chat-shortcuts"
+              value={input}
+              onChange={(e) => {
+                const value = e.target.value;
+                setDraft((current) => ({ ...current, input: value, restoreToken: null }));
+              }}
+              onInput={(e) => autoGrow(e.currentTarget)}
+              onKeyDown={(e) => {
+                if (shouldSubmitChat(e.key, e.shiftKey, e.nativeEvent.isComposing, e.keyCode)) {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+              placeholder={sources.length > 0 ? "Ask about your sources…" : "Ask anything…"}
+              disabled={isStreaming}
+              className="max-h-[40vh] min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-2 text-[14px] leading-relaxed text-text placeholder:text-text-muted focus:outline-none disabled:opacity-50"
+            />
+            <button
+              onClick={isStreaming ? handleStop : handleSend}
+              disabled={!isStreaming && (!input.trim() || selectionPending)}
+              className={`gloss-send-btn ${isStreaming ? "gloss-send-btn-stop" : ""}`}
+              title={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send"}
+              aria-label={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send message"}
+            >
+              {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" />}
+            </button>
           </div>
-        )}
+          <p id="gloss-chat-shortcuts" className="mt-1.5 px-1 text-[10.5px] text-text-muted">Enter to send · Shift+Enter for a new line</p>
+        </div>
       </div>
 
       <SourceViewerModal
@@ -687,6 +720,32 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
 
 export function shouldSubmitChat(key: string, shiftKey: boolean, isComposing: boolean, keyCode?: number): boolean {
   return key === "Enter" && !shiftKey && !isComposing && keyCode !== 229;
+}
+
+function autoGrow(element: HTMLTextAreaElement) {
+  element.style.height = "auto";
+  element.style.height = `${Math.min(element.scrollHeight, Math.round(window.innerHeight * 0.4))}px`;
+}
+
+/** Readable conversation label: saved title, else creation time — never a raw id. */
+export function conversationLabel(conversation: { id: string; title?: string | null; created_at?: string }): string {
+  const title = conversation.title?.trim();
+  if (title) return title;
+  const created = conversation.created_at ? new Date(conversation.created_at.replace(" ", "T") + (conversation.created_at.endsWith("Z") ? "" : "Z")) : null;
+  if (created && !Number.isNaN(created.getTime())) {
+    return `New chat · ${created.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+  }
+  return "New chat";
+}
+
+/**
+ * The [n] a citation answers to. Citations arrive in first-reference order,
+ * not passage order, so list position is not the reference number; the
+ * evidence anchors map each chunk to the passage number the model cited.
+ */
+export function citationRefNumber(citation: Citation, anchors: CitationAnchorV1[] | undefined, fallbackIndex: number): number {
+  const anchor = anchors?.find((candidate) => candidate.chunk_id === citation.chunk_id && candidate.source_id === citation.source_id);
+  return anchor?.ref_number ?? fallbackIndex + 1;
 }
 
 export function capturedModelLabel(message: Message): string {
@@ -744,106 +803,119 @@ const MessageRow = memo(function MessageRow({
   const parsedCitations = parsedPayload.citations;
   const evidence = parsedPayload.evidence;
   const evidenceOpen = expandedEvidence.has(msg.id);
+  const evidenceDegraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1400);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   return (
-    <div className={`flex w-full ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
+    <div className={`gloss-chat-column flex pb-4 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
       <div
         data-chat-message-id={msg.id}
         data-chat-message-role={msg.role}
-        className={`max-w-[82%] px-3 py-2 text-sm ${
+        className={`text-sm ${
           msg.role === "user"
-            ? "gloss-user-bubble text-white"
-            : "gloss-assistant-bubble text-text"
+            ? "gloss-user-bubble max-w-[78%] px-4 py-2.5 text-white"
+            : "gloss-assistant-bubble w-full px-4 py-3 text-text"
         }`}
       >
         {msg.role === "assistant" ? (
           <>
             <div className="mb-2 flex items-center gap-2 text-[11px] text-text-muted">
-              <span className="gloss-serif text-sm text-text-secondary">Gloss</span>
-              <span>·</span>
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent/15 text-accent"><Sparkles className="h-3 w-3" /></span>
+              <span className="gloss-serif text-[15px] text-text-secondary">Gloss</span>
+              <span aria-hidden="true">·</span>
               <span className="gloss-mono">{capturedModelLabel(msg)}</span>
             </div>
-            <div className="prose prose-invert prose-sm max-w-none">
+            <div className="prose prose-invert prose-sm gloss-prose max-w-none">
               <ReactMarkdown>{msg.content}</ReactMarkdown>
             </div>
-            <div className="gloss-mono mt-2 flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-[0.03em]">
+            {parsedCitations.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Citations">
+                {parsedCitations.map((c, i) => {
+                  const ref = citationRefNumber(c, evidence.citation_anchors, i);
+                  return (
+                    <button
+                      key={c.chunk_id ?? c.source_id ?? c.quote ?? `c-${i}`}
+                      title={c.quote || c.source_title}
+                      onClick={() => onSetActiveCitation(c)}
+                      className="gloss-citation"
+                      aria-label={`Open citation ${ref}: ${c.source_title}`}
+                    >
+                      <span className="gloss-citation-num">{ref}</span>
+                      <span className="truncate">{c.source_title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="gloss-message-actions gloss-mono mt-3 flex flex-wrap items-center gap-0.5 border-t border-border/60 pt-2 text-[10.5px] uppercase tracking-[0.04em]">
               <button
-                onClick={() => void onCopy(msg.content)}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-bg-secondary hover:text-text"
+                onClick={() => { void onCopy(msg.content); setCopied(true); }}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-text-muted hover:bg-bg-tertiary hover:text-text"
                 title="Copy markdown"
               >
-                <Copy className="w-2.5 h-2.5" />
-                Copy
+                {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+                {copied ? "Copied" : "Copy"}
               </button>
               <button
                 onClick={() => void onRegenerate(msg.id)}
                 disabled={isStreaming || selectionPending}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-bg-secondary hover:text-text disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-text-muted hover:bg-bg-tertiary hover:text-text disabled:opacity-50"
                 title="Regenerate"
               >
-                <RotateCcw className="w-2.5 h-2.5" />
+                <RotateCcw className="h-3 w-3" />
                 Regenerate
               </button>
               <button
                 onClick={() => void onSaveResponse(msg.id)}
                 disabled={savingMessageId === msg.id}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-bg-secondary hover:text-text disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-text-muted hover:bg-bg-tertiary hover:text-text disabled:opacity-50"
               >
-                <BookmarkPlus className="w-2.5 h-2.5" />
+                <BookmarkPlus className="h-3 w-3" />
                 {savingMessageId === msg.id ? "Saving..." : "Save to notes"}
               </button>
               <button
                 onClick={() => onToggleEvidence(msg.id)}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-text-muted hover:bg-bg-secondary hover:text-text"
+                className={`ml-auto inline-flex items-center gap-1 rounded px-1.5 py-1 hover:bg-bg-tertiary hover:text-text ${evidenceDegraded ? "text-warning" : "text-text-muted"}`}
                 title="Evidence"
                 aria-expanded={evidenceOpen}
                 aria-controls={`evidence-${msg.id}`}
               >
-                {evidenceOpen ? (
-                  <ChevronDown className="w-2.5 h-2.5" />
-                ) : (
-                  <ChevronRight className="w-2.5 h-2.5" />
-                )}
+                {evidenceDegraded ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
                 Evidence
+                {evidenceOpen ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )}
               </button>
             </div>
             {evidenceOpen && <EvidenceDrawer id={`evidence-${msg.id}`} evidence={evidence} />}
-            {parsedCitations.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/40 pt-2">
-                {parsedCitations.map((c, i) => (
-                  <button
-                      key={c.source_id ?? c.quote ?? `c-${i}`}
-                    title={c.quote || c.source_title}
-                    onClick={() => onSetActiveCitation(c)}
-                    className="inline-flex items-center gap-1 rounded border border-accent/25 bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent transition-colors hover:bg-accent/25"
-                  >
-                    <BookMarked className="w-2.5 h-2.5" />
-                    [{i + 1}] {c.source_title}
-                  </button>
-                ))}
-              </div>
-            )}
           </>
         ) : (
-          <div>
-            <p>{msg.content}</p>
-            <div className="mt-1 flex justify-end">
+          <div className="group/user">
+            <p className="whitespace-pre-wrap break-words leading-relaxed">{msg.content}</p>
+            <div className="-mb-1 mt-1.5 flex justify-end gap-0.5 opacity-80 transition-opacity group-hover/user:opacity-100">
               <button
                 onClick={onContinue}
                 disabled={isStreaming || selectionPending}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-white/80 hover:bg-white/10 disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-white/85 hover:bg-white/15 disabled:opacity-50"
                 title="Continue generation"
               >
-                <RotateCcw className="w-2.5 h-2.5" />
+                <RotateCcw className="h-2.5 w-2.5" />
                 Continue
               </button>
               <button
                 onClick={() => onEditUserMessage(msg)}
                 disabled={isStreaming}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-white/80 hover:bg-white/10 disabled:opacity-60"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-white/85 hover:bg-white/15 disabled:opacity-50"
                 title="Edit and rerun"
               >
-                <FileEdit className="w-2.5 h-2.5" />
+                <FileEdit className="h-2.5 w-2.5" />
                 Edit
               </button>
             </div>
@@ -855,10 +927,18 @@ const MessageRow = memo(function MessageRow({
 });
 
 function StreamingMessage({ content }: { content: string }) {
+  // Streamed text is shown verbatim (no markdown re-parse per token); the
+  // persisted answer replaces it with rendered markdown on completion.
   return (
-    <div className="flex w-full justify-start">
-      <div className="gloss-assistant-bubble max-w-[82%] px-3 py-2 text-sm text-text">
-        <pre className="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{content}</pre>
+    <div className="gloss-chat-column flex justify-start pb-4">
+      <div className="gloss-assistant-bubble w-full px-4 py-3 text-sm text-text" aria-live="polite" aria-busy="true">
+        <div className="mb-2 flex items-center gap-2 text-[11px] text-text-muted">
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent/15 text-accent"><Sparkles className="h-3 w-3" /></span>
+          <span className="gloss-serif text-[15px] text-text-secondary">Gloss</span>
+          <span aria-hidden="true">·</span>
+          <span>writing…</span>
+        </div>
+        <pre className="gloss-caret m-0 whitespace-pre-wrap break-words font-sans text-[14px] leading-relaxed text-text-secondary">{content}</pre>
       </div>
     </div>
   );
@@ -869,8 +949,8 @@ export function EvidenceDrawer({ id, evidence }: { id: string; evidence: ChatEvi
   const denseEngine = evidence.retrieval_outcome?.engines.find((engine) => engine.engine === "native_dense_hnsw");
   const degraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
   return (
-    <div id={id} role="region" aria-label="Answer evidence" className="mt-2 rounded border border-border/70 bg-bg-secondary p-2 text-[10px] text-text-secondary">
-      <div className="mb-2 flex items-center gap-1.5 text-text">
+    <div id={id} role="region" aria-label="Answer evidence" className="gloss-rise mt-2 rounded-[var(--radius-md)] border border-border bg-bg-primary/60 p-3 text-[11px] text-text-secondary">
+      <div className="mb-2.5 flex items-center gap-1.5 text-[12px] font-medium text-text">
         {degraded ? (
           <ShieldAlert className="w-3 h-3 text-warning" />
         ) : (
@@ -878,7 +958,7 @@ export function EvidenceDrawer({ id, evidence }: { id: string; evidence: ChatEvi
         )}
         <span>Answer evidence</span>
       </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
         <EvidenceRow label="Backend requested" value={evidence.backend_requested} />
         <EvidenceRow label="Backend used" value={evidence.backend_used} />
         <EvidenceRow label="Decision" value={evidence.retrieval_capability_decision.decision_reason_code || evidence.retrieval_capability_decision.decision_reason || (evidence.retrieval_capability_decision.degraded ? "degraded" : "ready")} />

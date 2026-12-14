@@ -1,0 +1,61 @@
+{
+  "schema": "GlossPatchedCrateBaseV1",
+  "crates": [
+    {
+      "name": "agent-queue",
+      "version": "0.2.0",
+      "crate_sha256": "10559f4e8e95693b2f42f4626ac1a06eee330f8e0580dae5c7c1662e41fcd92e",
+      "published_vcs_sha1": "7dbe1cf1631af50c0bd73eb8e29f969ee4a2148e",
+      "patched_version": "0.2.0+gloss.1"
+    },
+    {
+      "name": "bitemporal-runtime",
+      "version": "0.1.0",
+      "crate_sha256": "6c22fb27959e206a4e7054975012dfa02199ccc29c4a4392ec8831737b241533",
+      "published_vcs_sha1": "92fe5f0743f9d6a82aecd05fcc99a8c7608e456a",
+      "patched_version": "0.1.0+gloss.1"
+    },
+    {
+      "name": "forge-memory-bridge",
+      "version": "0.1.1",
+      "crate_sha256": "d42ebee87700663d5647fa1637d69cfeca68e76cfa74eecd13679126517b6248",
+      "published_vcs_sha1": "30869b596982b4e8106eb70d2738a60731114eb2",
+      "patched_version": "0.1.1+gloss.1"
+    },
+    {
+      "name": "quant-governor",
+      "version": "0.1.1",
+      "crate_sha256": "b232e1729ed49b9d00af232c171791d784b55a60e923ca665eb38a1c2065d04e",
+      "published_vcs_sha1": "07b5a4b5e87ce1b95a6196d889a2753602324355",
+      "patched_version": "0.1.1+gloss.1"
+    },
+    {
+      "name": "scr-runtime-compression",
+      "version": "0.1.1",
+      "crate_sha256": "9f8b1673d456c42ac8e229669c14e34cefd67038c7555bb4f79b92bb2224420e",
+      "published_vcs_sha1": "aa2d6353cb7134b90ed054fc2624e8b47afe4551",
+      "patched_version": "0.1.1+gloss.1"
+    },
+    {
+      "name": "semantic-memory",
+      "version": "0.5.15",
+      "crate_sha256": "a661a4c2371760ca5b358e4a1a87cd5b959cd16118a770995f73e8b142970edc",
+      "published_vcs_sha1": "48606509180248347dbd830b170d3bf3c712d2ee",
+      "patched_version": "0.5.15+gloss.1"
+    },
+    {
+      "name": "semantic-memory-forge",
+      "version": "0.1.1",
+      "crate_sha256": "784b92a931e1060f99a6f5381a50a7a3658500b4a015210e44b575b32a979a4c",
+      "published_vcs_sha1": "8bf62c552d7201457e78d242439e09594284bdbe",
+      "patched_version": "0.1.1+gloss.1"
+    },
+    {
+      "name": "stack-ids",
+      "version": "0.1.3",
+      "crate_sha256": "e0878cf4a0cec2fe5661b8606642287401eee5448182372317e1bdabeccf8500",
+      "published_vcs_sha1": "9577d4462fdf87691d835723a4f61f4c3efe6ad3",
+      "patched_version": "0.1.3+gloss.1"
+    }
+  ]
+}

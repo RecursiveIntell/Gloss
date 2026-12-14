@@ -230,6 +230,8 @@ jobs:
       - name: Verify vendored source closure
         run: |
           python3 validation/validate_vendor_closure.py .
+          python3 validation/validate_patched_crates.py .
+          python3 validation/validate_harness_lock_parity.py
           python3 -m unittest discover -s validation/tests -v
 
       - name: Cache Rust build artifacts

@@ -2,7 +2,7 @@
 //!
 //! Receipts are emitted at the crate's canonical output boundary for auditability.
 
-use chrono::{DateTime, Utc};
+use crate::time_compat::{self, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// Audit receipt for stack-ids operations.
@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct CrateReceiptV1 {
     pub crate_name: &'static str,
     pub operation: String,
-    pub timestamp: DateTime<Utc>,
+    #[serde(with = "crate::time_compat::serde_rfc3339")]
+    pub timestamp: Timestamp,
     pub digest: String,
     pub outcome: Outcome,
 }
@@ -27,7 +28,7 @@ impl CrateReceiptV1 {
         Self {
             crate_name: env!("CARGO_PKG_NAME"),
             operation: operation.into(),
-            timestamp: Utc::now(),
+            timestamp: time_compat::now(),
             digest: digest.into(),
             outcome: Outcome::Success,
         }
@@ -38,7 +39,7 @@ impl CrateReceiptV1 {
         Self {
             crate_name: env!("CARGO_PKG_NAME"),
             operation: operation.into(),
-            timestamp: Utc::now(),
+            timestamp: time_compat::now(),
             digest: digest.into(),
             outcome: Outcome::Failure { reason: reason.into() },
         }

@@ -9,14 +9,14 @@ import { CommandPalette } from "./components/CommandPalette";
 import { EmptyStateOnboarding } from "./components/EmptyStateOnboarding";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { useNotebookStore, readActiveNotebookId } from "./stores/notebookStore";
-import { useSettingsStore } from "./stores/settingsStore";
+import { findSelectedModel, useSettingsStore } from "./stores/settingsStore";
 import { useChatStore } from "./stores/chatStore";
 import { useToastStore } from "./stores/toastStore";
 import { useUiStore } from "./stores/uiStore";
 import { useSourceStore } from "./stores/sourceStore";
 import * as api from "./lib/tauri";
-import { onChatStreamEvent, onSourceStatus, onSourcesBatchCreated, onBatchIngestionComplete, onJobCompleted } from "./lib/events";
-import { BookOpen, Database, Search, Sparkles } from "lucide-react";
+import { onChatStreamEvent, onSourceStatus, onSourcesBatchCreated, onBatchIngestionComplete, onJobCompleted, onFileDrop } from "./lib/events";
+import { BookOpen, Database, Moon, Search, Sparkles, Sun, Upload } from "lucide-react";
 
 const SAMPLE_NOTEBOOK_SOURCES = [
   {
@@ -33,19 +33,9 @@ const SAMPLE_NOTEBOOK_SOURCES = [
   },
 ] as const;
 
-function isNotebookStoreAvailable(target: EventTarget | null): target is HTMLElement {
-  return target instanceof HTMLElement;
-}
-
-function isHotkeyAllowed(event: KeyboardEvent): boolean {
-  if (!isNotebookStoreAvailable(event.target)) return false;
-  const editableTag = new Set(["INPUT", "TEXTAREA", "SELECT"]).has(event.target.tagName);
-  if (editableTag || event.target.isContentEditable) return false;
-  if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return false;
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
-    // continue
-  }
-  return true;
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
 }
 
 function isMacLikePlatform(): boolean {
@@ -54,12 +44,11 @@ function isMacLikePlatform(): boolean {
 
 export function App() {
   const { notebooks, activeNotebookId, loadNotebooks, setActive, createNotebook } = useNotebookStore();
-  const { createConversation } = useChatStore();
-  const { activeModel, models, settings, loadSettings, loadProviders, loadModels, loadFeatureFlags } = useSettingsStore();
+  const { activeModel, models, settings, loadProviders, ensureModelsReady, loadFeatureFlags } = useSettingsStore();
   const stats = useSourceStore((s) => s.stats);
   const addToast = useToastStore((s) => s.addToast);
-  const { commandPaletteOpen, setCommandPaletteOpen, toggleCommandPaletteOpen, toggleTheme } = useUiStore();
-  const [showSettings, setShowSettings] = useState(false);
+  const { commandPaletteOpen, setCommandPaletteOpen, toggleCommandPaletteOpen, toggleTheme, settingsOpen, setSettingsOpen, requestLayout } = useUiStore();
+  const [dropActive, setDropActive] = useState(false);
   const activeNotebook = notebooks.find((notebook) => notebook.id === activeNotebookId) ?? null;
   const activeProvider =
     settings["default_provider"] ||
@@ -111,59 +100,86 @@ export function App() {
         }
       }
     });
-    loadSettings();
     loadProviders();
-    loadModels();
+    void ensureModelsReady();
     loadFeatureFlags();
   }, []);
 
   useEffect(() => {
     const isMac = isMacLikePlatform();
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
-      if (!isHotkeyAllowed(event)) return;
+      if (event.defaultPrevented) return;
       const mod = (isMac && event.metaKey) || (!isMac && event.ctrlKey);
-      if (!mod) return;
+      if (!mod || event.altKey) return;
       const key = event.key.toLowerCase();
-      // Cmd/Ctrl+K — command palette
+      const modalOpen = Boolean(document.querySelector('[aria-modal="true"]'));
+      // Cmd/Ctrl+K — command palette. Works from inside text fields too, the
+      // way every command palette does; it is the only way back to commands
+      // while typing a chat message.
       if (key === "k" && !event.shiftKey) {
+        if (modalOpen && !useUiStore.getState().commandPaletteOpen) return;
         event.preventDefault();
         toggleCommandPaletteOpen();
         return;
       }
-      // D7 — Cmd/Ctrl+N or Cmd/Ctrl+T — new chat conversation
-      if ((key === "n" || key === "t") && !event.shiftKey) {
-        event.preventDefault();
-        const notebookId = useNotebookStore.getState().activeNotebookId;
-        if (notebookId) {
-          useChatStore.getState().createConversation(notebookId).catch((e) => {
-            // surfaced via toast
-            useToastStore.getState().addToast({
-              type: "error",
-              title: "New chat failed",
-              message: `Failed to create conversation: ${String(e)}`,
-              duration: 6000,
-            });
-          });
-        }
-        return;
-      }
-      // D7 — Cmd/Ctrl+, — open settings dialog
+      // Cmd/Ctrl+, — settings
       if (key === ",") {
         event.preventDefault();
-        setShowSettings((s) => !s);
+        useUiStore.getState().toggleSettingsOpen();
         return;
       }
-      // D7 — Cmd/Ctrl+Shift+T — toggle theme
-      if (key === "t" && event.shiftKey) {
+      if (modalOpen) return;
+      // Cmd/Ctrl+Shift+L — toggle theme (Ctrl+Shift+T is the WebKit reopen-tab chord)
+      if (key === "l" && event.shiftKey) {
         event.preventDefault();
         useUiStore.getState().toggleTheme();
         return;
       }
+      // Cmd/Ctrl+N — new chat. Plain Ctrl+N from a text field still starts a
+      // chat; it has no meaning in a textarea.
+      if (key === "n" && !event.shiftKey) {
+        event.preventDefault();
+        void handleNewChat();
+        return;
+      }
+      if (isEditableTarget(event.target)) return;
+      // Cmd/Ctrl+I — import files; Cmd/Ctrl+1/2/3 — panels.
+      if (key === "i" && !event.shiftKey) {
+        event.preventDefault();
+        void handleImportSource();
+        return;
+      }
+      if (key === "1") { event.preventDefault(); handleViewSources(); return; }
+      if (key === "2") { event.preventDefault(); handleViewNotes(); return; }
+      if (key === "3") { event.preventDefault(); handleViewStudio(); return; }
     };
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [toggleCommandPaletteOpen]);
+  }, [toggleCommandPaletteOpen, activeNotebookId]);
+
+  // Native OS file drops. Tauri delivers paths on window events, never through
+  // HTML5 DataTransfer, so this is the single owner of drag-and-drop import.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    onFileDrop((event) => {
+      if (disposed) return;
+      if (event.type === "enter" || event.type === "over") setDropActive(true);
+      else if (event.type === "leave") setDropActive(false);
+      else {
+        setDropActive(false);
+        if (event.paths.length > 0) void importPaths(event.paths);
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    }).catch((error) => console.warn("File drop listener unavailable:", error));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   // Listen for all Tauri events — consolidated cleanup
   useEffect(() => {
@@ -234,18 +250,18 @@ export function App() {
           batchReadyCountRef.current = 0;
           useToastStore.getState().addToast({
             type: 'success',
-            title: 'Ingestion Complete',
+            title: count === 1 ? 'Source ready' : 'Sources ready',
             message: count === 1 ? 'Source ingestion complete' : `${count} sources ingested`,
             duration: 3000,
           });
         }, 2000);
       }
 
-      // Individual error toasts are still important (capped by Fix 1)
+      // Individual error toasts are still important (capped by the toast store).
       if (payload.status === "error" && payload.error_message) {
         useToastStore.getState().addToast({
           type: 'error',
-          title: 'Source Ingestion Failed',
+          title: 'Source import failed',
           message: payload.error_message,
           duration: 8000,
         });
@@ -273,13 +289,13 @@ export function App() {
         const nbId = useNotebookStore.getState().activeNotebookId;
         if (data.notebook_id && data.notebook_id === nbId) {
           if (jobCompletedDebounceRef.current) clearTimeout(jobCompletedDebounceRef.current);
-            jobCompletedDebounceRef.current = setTimeout(() => {
-              jobCompletedDebounceRef.current = null;
-              useSourceStore.getState().loadSources(nbId);
-              useSourceStore.getState().loadStats(nbId);
-              useChatStore.getState().clearSuggestedQuestions();
-            }, 3000);
-          }
+          jobCompletedDebounceRef.current = setTimeout(() => {
+            jobCompletedDebounceRef.current = null;
+            useSourceStore.getState().loadSources(nbId);
+            useSourceStore.getState().loadStats(nbId);
+            useChatStore.getState().clearSuggestedQuestions();
+          }, 3000);
+        }
       } catch {
         // Ignore unparseable output
       }
@@ -308,7 +324,7 @@ export function App() {
         ].filter(Boolean).join(', ');
         useToastStore.getState().addToast({
           type: toastType,
-          title: status === 'cancelled_superseded' ? 'Folder Import Cancelled' : 'Folder Import Complete',
+          title: status === 'cancelled_superseded' ? 'Folder import cancelled' : 'Folder import complete',
           message: suffix ? `${ready} sources ready; ${suffix}` : `${ready} sources ready`,
           duration: 5000,
         });
@@ -404,8 +420,32 @@ export function App() {
     }
   };
 
-  const handleImportSource = async () => {
-    if (!activeNotebookId) {
+  async function importPaths(paths: string[]) {
+    const notebookId = useNotebookStore.getState().activeNotebookId;
+    if (!notebookId) {
+      addToast({
+        type: "warning",
+        title: "Select a notebook first",
+        message: "Create or open a notebook before importing files.",
+        duration: 5000,
+      });
+      return;
+    }
+    try {
+      await useSourceStore.getState().addSourceFiles(notebookId, paths);
+      if (useNotebookStore.getState().activeNotebookId === notebookId) requestLayout("sources");
+    } catch (error) {
+      addToast({
+        type: "error",
+        title: "Import failed",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 6000,
+      });
+    }
+  }
+
+  async function handleImportSource() {
+    if (!useNotebookStore.getState().activeNotebookId) {
       addToast({
         type: "warning",
         title: "Select a notebook first",
@@ -424,33 +464,17 @@ export function App() {
     if (!selected) return;
 
     const files = Array.isArray(selected) ? selected : [selected];
-    try {
-      await api.addSourceFiles(activeNotebookId, files);
-      await useSourceStore.getState().loadSources(activeNotebookId);
-      await useSourceStore.getState().loadStats(activeNotebookId);
-      addToast({
-        type: "success",
-        title: "Files queued for import",
-        message: `Added ${files.length} file${files.length === 1 ? "" : "s"} to Sources.`,
-        duration: 5000,
-      });
-    } catch (error) {
-      addToast({
-        type: "error",
-        title: "Import failed",
-        message: error instanceof Error ? error.message : String(error),
-        duration: 6000,
-      });
-    }
-  };
+    await importPaths(files);
+  }
 
   const handleOpenSettings = () => {
     setCommandPaletteOpen(false);
-    setShowSettings(true);
+    setSettingsOpen(true);
   };
 
-  const handleNewChat = async () => {
-    if (!activeNotebookId) {
+  async function handleNewChat() {
+    const notebookId = useNotebookStore.getState().activeNotebookId;
+    if (!notebookId) {
       addToast({
         type: "warning",
         title: "Select a notebook first",
@@ -461,7 +485,8 @@ export function App() {
     }
 
     try {
-      await createConversation(activeNotebookId);
+      await useChatStore.getState().createConversation(notebookId);
+      requestLayout("chat");
     } catch (error) {
       addToast({
         type: "error",
@@ -470,71 +495,51 @@ export function App() {
         duration: 6000,
       });
     }
+  }
+
+  const requireNotebook = (what: string): boolean => {
+    if (useNotebookStore.getState().activeNotebookId) return true;
+    addToast({
+      type: "info",
+      title: `${what} unavailable`,
+      message: `Open a notebook to access ${what}.`,
+      duration: 4000,
+    });
+    return false;
   };
 
-  const handleViewSources = () => {
-    const sourceButton =
-      document.querySelector<HTMLButtonElement>(
-        'button[title="Open sources"], button[title="Close sources"]'
-      );
-    if (!sourceButton) {
-      addToast({
-        type: "info",
-        title: "Sources panel unavailable",
-        message: "Open a notebook to access Sources.",
-        duration: 4000,
-      });
-      return;
-    }
-    if (sourceButton.title === "Open sources") {
-      sourceButton.click();
-    }
-  };
+  function handleViewSources() {
+    if (requireNotebook("Sources")) requestLayout("sources");
+  }
 
-  const handleViewNotes = () => {
-    const notesButton =
-      document.querySelector<HTMLButtonElement>(
-        'button[title="Open notes"], button[title="Close notes"]'
-      );
-    if (!notesButton) {
-      addToast({
-        type: "info",
-        title: "Notes panel unavailable",
-        message: "Open a notebook to access Notes.",
-        duration: 4000,
-      });
-      return;
-    }
-    if (notesButton.title === "Open notes") {
-      notesButton.click();
-    }
-  };
+  function handleViewNotes() {
+    if (requireNotebook("Notes")) requestLayout("inspector", "notes");
+  }
 
-  const handleViewStudio = () => {
-    handleViewNotes();
-    window.setTimeout(() => {
-      const studioTab = Array.from(document.querySelectorAll("button")).find(
-        (button) => button.textContent?.trim() === "Studio"
-      );
-      if (studioTab) {
-        studioTab.click();
-      }
-    }, 0);
-  };
+  function handleViewStudio() {
+    if (requireNotebook("Studio")) requestLayout("inspector", "studio");
+  }
+
+  const selectedModelRecord = findSelectedModel(models, activeProvider, activeModel);
+  const modelReady = Boolean(selectedModelRecord && selectedModelRecord.available && !selectedModelRecord.stale);
 
   return (
     <ErrorBoundary>
-    <div className="gloss-root flex h-screen flex-col bg-bg">
+    <div className="gloss-root relative flex h-screen flex-col bg-bg">
       <GlossTopBar
         activeNotebookName={activeNotebook?.name ?? null}
         activeModel={activeModel}
         activeProvider={activeProvider}
+        modelReady={modelReady}
         sourceCount={stats?.source_count ?? activeNotebook?.source_count ?? 0}
         chunkCount={stats?.chunk_count ?? 0}
+        theme={activeTheme}
+        onToggleTheme={toggleTheme}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onOpenSettings={handleOpenSettings}
       />
-      <div className="flex flex-1 overflow-hidden">
-        <NotebookSidebar />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <NotebookSidebar onOpenSettings={handleOpenSettings} />
         {activeNotebookId ? (
           <PanelLayout key={activeNotebookId} notebookId={activeNotebookId} />
         ) : (
@@ -547,22 +552,34 @@ export function App() {
       </div>
       <StatusBar />
       <ToastContainer />
+      {dropActive && (
+        <div className="gloss-drop-overlay" role="status" aria-live="polite">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <span className="gloss-mark h-12 w-12"><Upload className="h-6 w-6" /></span>
+            <p className="gloss-serif text-2xl text-text">Drop to import</p>
+            <p className="text-xs text-text-muted">
+              {activeNotebook ? `Files will be added to “${activeNotebook.name}”` : "Open a notebook first"}
+            </p>
+          </div>
+        </div>
+      )}
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
         notebooks={notebooks}
         activeNotebookId={activeNotebookId}
-        onNewChat={handleNewChat}
+        theme={activeTheme}
+        onNewChat={() => void handleNewChat()}
         onNewNotebook={handleCreateEmptyNotebook}
         onSwitchNotebook={setActive}
         onOpenSettings={handleOpenSettings}
         onToggleTheme={toggleTheme}
-        onImportSource={handleImportSource}
+        onImportSource={() => void handleImportSource()}
         onViewSources={handleViewSources}
         onViewNotes={handleViewNotes}
         onViewStudio={handleViewStudio}
       />
-      <SettingsDialog open={showSettings} onClose={() => setShowSettings(false)} />
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
     </ErrorBoundary>
   );
@@ -572,59 +589,84 @@ function GlossTopBar({
   activeNotebookName,
   activeModel,
   activeProvider,
+  modelReady,
   sourceCount,
   chunkCount,
+  theme,
+  onToggleTheme,
   onOpenCommandPalette,
+  onOpenSettings,
 }: {
   activeNotebookName: string | null;
   activeModel: string;
   activeProvider: string | null;
+  modelReady: boolean;
   sourceCount: number;
   chunkCount: number;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
   onOpenCommandPalette: () => void;
+  onOpenSettings: () => void;
 }) {
+  const shortcut = isMacLikePlatform() ? "⌘K" : "Ctrl K";
   return (
-    <div className="gloss-topbar flex shrink-0 items-center gap-3 px-3 text-xs text-text-muted">
-      <div className="flex items-center gap-2">
-        <span className="gloss-mark">
+    <header className="gloss-topbar flex shrink-0 items-center gap-3 px-3 text-xs text-text-muted">
+      <div className="flex items-center gap-2 pr-1">
+        <span className="gloss-mark" aria-hidden="true">
           <Sparkles className="h-3.5 w-3.5" />
         </span>
-        <span className="gloss-serif text-[18px] text-text">Gloss</span>
+        <span className="gloss-serif text-[20px] leading-none text-text">Gloss</span>
       </div>
 
-      <div className="gloss-pill max-w-[260px]">
-        <BookOpen className="h-3.5 w-3.5 text-accent" />
-        <span className="truncate text-text-secondary">
+      <div className="gloss-pill max-w-[280px]" title={activeNotebookName ?? undefined}>
+        <BookOpen className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span className="truncate font-sans text-[12px] text-text-secondary">
           {activeNotebookName ?? "No notebook selected"}
         </span>
-        <span className="text-text-muted">{sourceCount} sources</span>
+        {activeNotebookName && (
+          <span className="text-text-muted">{sourceCount} {sourceCount === 1 ? "source" : "sources"}</span>
+        )}
       </div>
 
-      <div className="hidden h-7 max-w-[520px] flex-1 items-center gap-2 rounded border border-border bg-bg-secondary px-3 text-text-muted md:flex">
-        <Search className="h-3.5 w-3.5" />
-        <span className="truncate">Search across notebook</span>
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          className="gloss-mono ml-auto rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:border-accent/50 hover:text-text"
-          title="Open command palette"
-        >
-          Cmd K
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onOpenCommandPalette}
+        className="gloss-search-trigger mx-auto hidden w-full max-w-[460px] md:flex"
+        title="Open command palette"
+        aria-label="Open command palette"
+        aria-keyshortcuts={isMacLikePlatform() ? "Meta+K" : "Control+K"}
+      >
+        <Search className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">Search commands and notebooks…</span>
+        <span className="gloss-kbd ml-auto">{shortcut}</span>
+      </button>
+      <span className="flex-1 md:hidden" />
 
-      <span className="flex-1" />
-
-      <div className="gloss-pill gloss-pill-accent max-w-[320px]">
-        <span className="gloss-status-dot ok" />
-        <span className="truncate text-text-secondary">{activeModel}</span>
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        className={`gloss-pill max-w-[300px] ${modelReady ? "gloss-pill-accent" : activeModel ? "gloss-pill-warn" : ""}`}
+        title={modelReady ? `Chat model: ${activeModel}${activeProvider ? ` via ${activeProvider}` : ""}` : "Selected chat model is unavailable — open Settings to choose a model"}
+      >
+        <span className={`gloss-status-dot ${modelReady ? "ok" : "warn"}`} />
+        <span className="truncate text-text-secondary">{activeModel || "No model selected"}</span>
         {activeProvider && <span className="text-text-muted">{activeProvider}</span>}
-      </div>
+      </button>
 
-      <div className="gloss-pill hidden lg:inline-flex">
+      <div className="gloss-pill hidden lg:inline-flex" title="Indexed chunks in this notebook">
         <Database className="h-3.5 w-3.5" />
         <span>{chunkCount.toLocaleString()} chunks</span>
       </div>
-    </div>
+
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        className="gloss-icon-btn"
+        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      >
+        {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      </button>
+    </header>
   );
 }

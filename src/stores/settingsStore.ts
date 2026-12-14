@@ -4,6 +4,7 @@ import * as api from '../lib/tauri';
 import { useToastStore } from './toastStore';
 
 let settingsWriteTail: Promise<void> = Promise.resolve();
+let startupReadiness: Promise<void> | null = null;
 
 export function findSelectedModel(models: ModelRecord[], providerId: string | null | undefined, modelId: string): ModelRecord | undefined {
   if (!providerId || !modelId) return undefined;
@@ -35,7 +36,13 @@ interface SettingsStore {
   loadFeatureFlags: () => Promise<void>;
   loadProviders: () => Promise<void>;
   loadModels: () => Promise<void>;
-  refreshModels: () => Promise<void>;
+  refreshModels: (providerId?: string) => Promise<void>;
+  /**
+   * Startup readiness: read the persisted registry and, only when it cannot
+   * serve the selected chat model (empty, missing, or stale), refresh only
+   * the selected provider. The backend owns registry truth and endpoint policy.
+   */
+  ensureModelsReady: () => Promise<void>;
   updateSetting: (key: string, value: string) => Promise<void>;
   applyEmbeddingSettings: (config: api.EmbeddingSettings) => Promise<string[]>;
   updateFeatureFlag: (id: string, enabled: boolean) => Promise<void>;
@@ -106,10 +113,10 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     }
   },
 
-  refreshModels: async () => {
+  refreshModels: async (providerId) => {
     set({ loading: true });
     try {
-      await api.refreshModels();
+      await api.refreshModels(providerId);
       await get().loadModels();
     } catch (e) {
       console.warn('Failed to refresh models:', e);
@@ -117,6 +124,21 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     } finally {
       set({ loading: false });
     }
+  },
+
+  ensureModelsReady: () => {
+    // Share an in-flight startup pass, including React StrictMode re-mounts.
+    startupReadiness ??= (async () => {
+      if (!get().settings.default_model) await get().loadSettings();
+      await get().loadModels();
+      const { models, modelsLoaded, settings, activeModel, loading, selectionPending } = get();
+      const providerId = settings.default_provider;
+      if (!modelsLoaded || !providerId || !activeModel || loading || selectionPending) return;
+      const selected = findSelectedModel(models, providerId, activeModel);
+      if (selected?.available && !selected.stale) return;
+      await get().refreshModels(providerId);
+    })().finally(() => { startupReadiness = null; });
+    return startupReadiness;
   },
 
   updateSetting: (key, value) => {

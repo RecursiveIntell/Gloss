@@ -77,6 +77,17 @@ def build_gates(*, skip_desktop_compile: bool) -> list[Gate]:
             ("cargo", "test", "--locked", "--manifest-path", "validation/turbo_quant_harness/Cargo.toml"),
         ),
         Gate(
+            "chrono_compat_oracle",
+            (
+                "cargo",
+                "run",
+                "--release",
+                "--locked",
+                "--manifest-path",
+                "validation/chrono_compat_oracle/Cargo.toml",
+            ),
+        ),
+        Gate(
             "cargo_check_default",
             ("cargo", "check", "--locked", "--manifest-path", "src-tauri/Cargo.toml"),
         ),

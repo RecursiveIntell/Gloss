@@ -293,6 +293,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         responseLength !== 'default' ? responseLength : undefined,
         historyBeforeUserMessageId, userMsg.id,
       );
+      // Accepted sends have persisted conversation metadata. Refresh the
+      // notebook-scoped list without mutating the stream or active selection.
+      if (messageId === assistantMessageId) void get().loadConversations(notebookId);
       // Done/error may arrive before the invoke acknowledgement, or a newer
       // stream may already own the store. Neither case permits late mutation.
       if (!ownsRequest()) return;

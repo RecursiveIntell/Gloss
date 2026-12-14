@@ -58,7 +58,7 @@ pub struct DbDoctorReceipt {
 
 pub fn run_db_doctor(app_db: &AppDb, repair: bool) -> Result<DbDoctorReceipt, GlossError> {
     let receipt_id = uuid::Uuid::new_v4().to_string();
-    let recorded_utc = chrono::Utc::now().to_rfc3339();
+    let recorded_utc = crate::time_compat::now_rfc3339();
     let notebooks = app_db.list_notebooks()?;
     let mut findings = Vec::new();
     let mut notebook_reports = Vec::new();

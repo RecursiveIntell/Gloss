@@ -9,5 +9,7 @@ fn main() {
     println!("cargo:rustc-env=GLOSS_SEMANTIC_MEMORY_IDENTITY={identity}");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=../Cargo.lock");
+    println!("cargo:rerun-if-changed=../Cargo.toml");
+    println!("cargo:rerun-if-changed=patched-crates");
     tauri_build::build()
 }

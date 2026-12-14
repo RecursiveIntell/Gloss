@@ -3,6 +3,8 @@
 #![allow(dead_code)]
 #[path = "../../../src-tauri/src/commands/chat/history.rs"]
 pub mod chat_history;
+#[path = "../../../src-tauri/time_compat.rs"]
+pub(crate) mod time_compat;
 #[path = "../../../src-tauri/src/error.rs"]
 pub mod error;
 #[path = "../../../src-tauri/src/memory/types.rs"]

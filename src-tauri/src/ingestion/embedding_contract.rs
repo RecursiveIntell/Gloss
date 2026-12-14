@@ -276,6 +276,14 @@ pub async fn ollama_embed_request(
                 .map_err(|e| GlossError::Embedding(format!("Ollama embed request failed: {e}")))?;
             if !response.status().is_success() {
                 let status = response.status();
+                // A missing model and a wrong endpoint can both yield a 404.
+                // Give actionable checks without asserting which condition occurred.
+                if status == reqwest::StatusCode::NOT_FOUND {
+                    return Err(GlossError::Embedding(format!(
+                        "Ollama embed returned HTTP {status}. Check the Ollama URL and verify that \
+                         '{model}' is installed on that server, or choose an installed model in Settings → Embeddings."
+                    )));
+                }
                 return Err(GlossError::Embedding(format!(
                     "Ollama embed returned HTTP {status}"
                 )));

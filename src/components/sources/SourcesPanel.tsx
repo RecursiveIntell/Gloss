@@ -106,7 +106,7 @@ function statusColor(status: string) {
     case "error":
       return "text-error";
     case "pending":
-      return "text-warning";
+      return "text-text-secondary";
     case "describing":
     case "described":
       return "text-accent";
@@ -128,6 +128,14 @@ function statusNote(source: Source) {
   return "";
 }
 
+function humanStatus(source: Source) {
+  const dense = source.processing_state?.dense_index_status;
+  if (source.status === "error" && dense === "blocked" && source.processing_state?.fts_index_status === "indexed") {
+    return "keyword search only";
+  }
+  return null;
+}
+
 const SourceListItem = memo(function SourceListItem({
   source,
   isSelected,
@@ -145,38 +153,43 @@ const SourceListItem = memo(function SourceListItem({
   onReindex: (sourceId: string) => void;
   onDelete: (sourceId: string) => void;
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const fallbackNote = humanStatus(source);
   return (
-    <div className="group flex items-center gap-2 px-2 py-1.5 rounded hover:bg-bg-tertiary">
+    <div className={`group mx-1 flex items-center gap-2 rounded-[var(--radius-md)] px-2 py-1.5 transition-colors ${isSelected ? "bg-accent/[0.06]" : ""} hover:bg-bg-tertiary`}>
       <button
         onClick={() => onToggle(source.id)}
-        className="shrink-0"
+        className="shrink-0 rounded"
         aria-label={`${isSelected ? "Deselect" : "Select"} ${source.title}`}
+        aria-pressed={isSelected}
       >
         {isSelected ? (
-          <CheckSquare className="w-4 h-4 text-accent" />
+          <CheckSquare className="h-4 w-4 text-accent" />
         ) : (
-          <Square className="w-4 h-4 text-text-muted" />
+          <Square className="h-4 w-4 text-text-muted" />
         )}
       </button>
       {sourceIcon(source.source_type)}
-      <div className="flex-1 min-w-0">
-        <p className="text-xs text-text truncate" title={source.title}>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[12.5px] text-text" title={source.title}>
           {sourceTitle(source, grouped)}
         </p>
-        <p className="text-[10px] text-text-muted">
+        <p className="flex min-w-0 items-center gap-1 truncate text-[10.5px] text-text-muted">
           <span className={statusColor(source.status)}>{source.status}</span>
-          {source.word_count ? ` · ${source.word_count} words` : ""}
+          <span className={`gloss-status-dot ${source.status} !h-1.5 !w-1.5`} aria-hidden="true" />
+          {source.word_count ? ` · ${source.word_count.toLocaleString()} words` : ""}
           {statusNote(source)}
           {source.status === "error" && source.error_message && (
-            <span title={source.error_message}>
-              <AlertCircle className="w-3 h-3 inline text-error" />
+            <span title={source.error_message} className="inline-flex">
+              <AlertCircle className="inline h-3 w-3 text-error" />
             </span>
           )}
+          {fallbackNote && <span className="text-warning"> · {fallbackNote}</span>}
           {!source.summary && source.status === "ready" && (
-            <span className="text-warning"> · no summary</span>
+            <span className="text-text-muted"> · no summary</span>
           )}
           {source.processing_state && (
-            <span className="text-text-muted">
+            <span className="hidden text-text-muted xl:inline">
               {" · dense "}
               {source.processing_state.dense_index_status}
               {" · projection "}
@@ -184,35 +197,61 @@ const SourceListItem = memo(function SourceListItem({
             </span>
           )}
         </p>
+        {source.status === "error" && source.error_message && (
+          <div className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-error/90">
+            {source.error_message}
+          </div>
+        )}
       </div>
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className={`flex shrink-0 items-center gap-0.5 transition-opacity ${confirmDelete || source.status === "error" ? "opacity-100" : "opacity-60 group-hover:opacity-100 group-focus-within:opacity-100"}`}>
         {source.status === "error" && (
           <button
             onClick={() => onRetry(source.id)}
-            className="px-1 py-1.5 rounded hover:bg-accent/20 text-text-muted hover:text-accent flex shrink-0 items-center gap-1"
+            className="flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-text-muted hover:bg-accent/15 hover:text-accent"
             title="Retry ingestion"
             aria-label={`Retry ingestion of ${source.title}`}
           >
-            <RotateCcw className="w-3 h-3" />
-            <span className="text-[10px]">Retry</span>
+            <RotateCcw className="h-3 w-3" />
+            <span className="text-[10.5px]">Retry</span>
           </button>
         )}
         <button
           onClick={() => onReindex(source.id)}
-          className="p-1.5 rounded hover:bg-accent/20 text-text-muted hover:text-accent"
+          className="gloss-icon-btn h-6 w-6 hover:!text-accent"
           title="Reindex for semantic-memory preview"
           aria-label={`Reindex ${source.title} for semantic-memory preview`}
         >
-          <Layers className="w-3 h-3" />
+          <Layers className="h-3 w-3" />
         </button>
-        <button
-          onClick={() => onDelete(source.id)}
-          className="p-1.5 rounded hover:bg-error/20 text-text-muted hover:text-error"
-          title="Delete source"
-          aria-label={`Delete ${source.title}`}
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
+        {confirmDelete ? (
+          <span className="flex items-center gap-0.5 rounded bg-error/10 pl-1.5">
+            <span className="text-[10.5px] text-error">Delete?</span>
+            <button
+              onClick={() => { setConfirmDelete(false); onDelete(source.id); }}
+              className="rounded px-1.5 py-0.5 text-[10.5px] font-medium text-error hover:bg-error/20"
+              aria-label={`Confirm delete ${source.title}`}
+              autoFocus
+            >
+              Yes
+            </button>
+            <button
+              onClick={() => setConfirmDelete(false)}
+              className="rounded px-1.5 py-0.5 text-[10.5px] text-text-muted hover:bg-bg-tertiary"
+              aria-label={`Keep ${source.title}`}
+            >
+              No
+            </button>
+          </span>
+        ) : (
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="gloss-icon-btn h-6 w-6 hover:!bg-error/15 hover:!text-error"
+            title="Delete source"
+            aria-label={`Delete ${source.title}`}
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -254,9 +293,9 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [dragActive, setDragActive] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
   const [retryingFailed, setRetryingFailed] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   // Feature flags
   const featureFlags = useSettingsStore((s) => s.featureFlags);
@@ -511,22 +550,6 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
     }
   };
 
-  const handleDrop = async (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragActive(false);
-    const files = Array.from(event.dataTransfer.files);
-    const paths = files
-      .map((file) => (file as File & { path?: string }).path)
-      .filter((path): path is string => Boolean(path));
-    clearOperationError("drop");
-    try {
-      await addSourceFiles(notebookId, paths);
-    } catch (e) {
-      const retry = () => addSourceFiles(notebookId, paths);
-      addOperationError("drop", String(e), retry);
-    }
-  };
-
   const handleSummarize = async () => {
     if (summarizing) return;
     setSummarizing(true);
@@ -563,7 +586,8 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
               }));
             }
           }}
-          className="sticky top-0 z-10 flex items-center gap-1.5 w-full px-2 py-1 text-xs font-medium text-text-muted hover:text-text cursor-pointer bg-bg-primary border-b border-border/40"
+          aria-expanded={!row.isCollapsed}
+          className="sticky top-0 z-10 mx-1 mt-1 flex w-[calc(100%-0.5rem)] cursor-pointer items-center gap-1.5 rounded-[var(--radius-sm)] bg-bg-primary px-2 py-1.5 text-[11.5px] font-medium text-text-secondary hover:text-text"
         >
           <ChevronRight
             className={`w-3 h-3 transition-transform ${
@@ -576,6 +600,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
               toggleGroup(row.group);
             }}
             className="shrink-0"
+            aria-label={`${row.allSelected ? "Deselect" : "Select"} all sources in ${row.group}`}
           >
             {row.allSelected ? (
               <CheckSquare className="w-3.5 h-3.5 text-accent" />
@@ -608,94 +633,114 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
   };
 
   return (
-    <div
-      className={`flex flex-col h-full ${dragActive ? "outline outline-2 outline-accent outline-offset-[-2px]" : ""}`}
-      onDragOver={(event) => {
-        event.preventDefault();
-        setDragActive(true);
-      }}
-      onDragLeave={() => setDragActive(false)}
-      onDrop={handleDrop}
-    >
-      <div className="border-b border-border p-2">
-        <div className="flex flex-wrap gap-1">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-border p-2.5">
+        <div className="grid grid-cols-2 gap-1.5 min-[300px]:grid-cols-4">
           <button
             onClick={handleFileUpload}
-            className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+            className="gloss-btn gloss-btn-sm justify-start"
           >
-            <Upload className="w-3 h-3" /> Upload
+            <Upload className="h-3.5 w-3.5 text-accent" />Upload
           </button>
           <button
             onClick={handleFolderUpload}
-            className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+            className="gloss-btn gloss-btn-sm justify-start"
           >
-            <FolderOpen className="w-3 h-3" /> Folder
+            <FolderOpen className="h-3.5 w-3.5 text-accent" />Folder
           </button>
           <button
-            onClick={() => setShowPaste(!showPaste)}
-            className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+            onClick={() => { setShowUrl(false); setShowPaste(!showPaste); }}
+            aria-expanded={showPaste}
+            className={`gloss-btn gloss-btn-sm justify-start ${showPaste ? "!border-accent/50 !bg-accent/10" : ""}`}
           >
-            <ClipboardPaste className="w-3 h-3" /> Paste
+            <ClipboardPaste className="h-3.5 w-3.5 text-accent" />Paste
           </button>
           <button
-            onClick={() => setShowUrl(!showUrl)}
-            className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+            onClick={() => { setShowPaste(false); setShowUrl(!showUrl); }}
+            aria-expanded={showUrl}
+            className={`gloss-btn gloss-btn-sm justify-start ${showUrl ? "!border-accent/50 !bg-accent/10" : ""}`}
           >
-            <Link className="w-3 h-3" /> URL
+            <Link className="h-3.5 w-3.5 text-accent" />URL
           </button>
           {visionEnabled && (
             <button
               onClick={handleImageImport}
-              className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+              className="gloss-btn gloss-btn-sm justify-start"
             >
-              <Image className="w-3 h-3" /> Image
+              <Image className="h-3.5 w-3.5 text-accent" />Image
             </button>
           )}
           {videoImportEnabled && (
             <button
               onClick={handleVideoImport}
-              className="flex items-center gap-1 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text"
+              className="gloss-btn gloss-btn-sm justify-start"
             >
-              <Video className="w-3 h-3" /> Video
+              <Video className="h-3.5 w-3.5 text-accent" />Video
             </button>
           )}
         </div>
-        <details className="mt-2 rounded border border-border bg-bg-tertiary px-2 py-1 text-[10px] leading-snug text-text-muted">
-          <summary className="flex cursor-pointer items-start gap-1.5">
-            <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+        <details className="mt-2 rounded-[var(--radius-md)] px-1 text-[10.5px] leading-snug text-text-muted">
+          <summary className="flex cursor-pointer select-none items-center gap-1.5 py-0.5 hover:text-text-secondary">
+            <AlertCircle className="h-3 w-3 shrink-0" />
             <span>Strict import — what's supported</span>
+            <span className="ml-auto text-text-muted/80">Drop files anywhere to import</span>
           </summary>
-          <span className="ml-5 mt-1 block">
+          <span className="mt-1 block rounded-[var(--radius-sm)] bg-bg-tertiary/60 px-2 py-1.5">
             text, markdown, code, paste, local PDF/DOCX/DOC/XLSX/XLS/PPTX/PPT/EPUB extraction, URL text fetch, YouTube transcript fetch, audio metadata, and cached Whisper audio transcription are supported; CSV, HTML, image, video, and legacy Office CLI extraction are degraded.
           </span>
         </details>
 
         {hasLoadedSources && (
-          <div className="mt-2 flex flex-wrap gap-2 text-xs text-text-muted">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-text-muted">
             <button onClick={selectAll} className="hover:text-text">
               Select all
             </button>
-            <span>|</span>
+            <span aria-hidden="true">·</span>
             <button onClick={selectNone} className="hover:text-text">
               None
             </button>
-            <span>|</span>
-            <button onClick={() => bulkDeleteSelected(notebookId)} className="hover:text-error">
+            <span aria-hidden="true">·</span>
+            <button
+              onClick={() => setConfirmBulkDelete(true)}
+              disabled={selectedSourceIds.size === 0}
+              className="hover:text-error disabled:opacity-40 disabled:hover:text-text-muted"
+              title={selectedSourceIds.size === 0 ? "Select sources to delete" : `Delete ${selectedSourceIds.size} selected sources`}
+            >
               Delete selected
             </button>
+            <span aria-hidden="true">·</span>
             <button onClick={() => reindexNotebook(notebookId)} className="hover:text-accent">
               Reindex all
             </button>
+            <span aria-hidden="true">·</span>
             <button onClick={handleSummarize} className="hover:text-accent" disabled={summarizing}>
               {summarizing ? "Queuing..." : "Summarize missing"}
             </button>
-            <span className="gloss-mono ml-auto text-[10px]">
+            <span className="gloss-mono ml-auto text-[10.5px]">
               Loaded {sources.length} of {expectedSourceCount}
             </span>
           </div>
         )}
+        {confirmBulkDelete && selectedSourceIds.size > 0 && (
+          <div role="group" aria-label="Confirm bulk source deletion" className="gloss-rise mt-2 rounded-[var(--radius-md)] border border-error/40 bg-error/8 p-2.5"
+            onKeyDown={(event) => { if (event.key === "Escape") setConfirmBulkDelete(false); }}>
+            <p className="text-xs text-text-secondary">
+              Delete {selectedSourceIds.size} selected {selectedSourceIds.size === 1 ? "source" : "sources"} and their indexed chunks? Notes are kept.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <button className="gloss-btn gloss-btn-sm" onClick={() => setConfirmBulkDelete(false)} autoFocus>Cancel</button>
+              <button
+                className="gloss-btn gloss-btn-sm border-error/45 text-error hover:!bg-error/15"
+                aria-label="Confirm delete selected sources"
+                onClick={() => { setConfirmBulkDelete(false); void bulkDeleteSelected(notebookId); }}
+              >
+                Delete {selectedSourceIds.size}
+              </button>
+            </div>
+          </div>
+        )}
         {failedSources.length > 0 && (
-          <div className="mt-2 rounded border border-error/40 bg-error/10 p-2">
+          <div className="mt-2 rounded-[var(--radius-md)] border border-error/40 bg-error/8 p-2.5">
             <div className="flex items-center gap-2">
               <AlertCircle className="h-3.5 w-3.5 text-error" />
               <span className="text-xs font-medium text-text">
@@ -719,7 +764,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
                   }
                 }}
                 disabled={retryingFailed}
-                className="rounded border border-accent/50 px-2 py-0.5 text-accent hover:bg-accent/10"
+                className="rounded-[var(--radius-sm)] border border-accent/50 px-2 py-0.5 text-accent hover:bg-accent/10"
               >
                 {retryingFailed ? "Retrying..." : "Retry All"}
               </button>
@@ -773,7 +818,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
           </div>
         )}
         {(sourceListLoading || sourceListPartial || sourceListUnavailable || hasStatsSources) && (
-          <div className="mt-2 flex items-center gap-2 rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text-secondary">
+          <div className={`mt-2 flex items-center gap-2 rounded-[var(--radius-md)] px-2 py-1 text-[11.5px] ${sourceListUnavailable || sourceListPartial ? "border border-warning/40 bg-warning/8 text-text-secondary" : "text-text-muted"}`}>
             <span className="min-w-0 flex-1 truncate">
               {sourceListUnavailable
                 ? sourceListError || "Source list failed to load."
@@ -785,7 +830,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
             </span>
             <button
               onClick={() => loadSources(notebookId)}
-              className="shrink-0 rounded border border-border px-2 py-0.5 text-[10px] text-text hover:bg-border"
+              className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[10.5px] text-text-muted hover:bg-bg-tertiary hover:text-text"
             >
               Reload Sources
             </button>
@@ -793,13 +838,14 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
         )}
         <div className="mt-2 space-y-1.5">
           <div className="relative">
-            <Search className="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-text-muted" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }}
               placeholder="Filter sources"
               aria-label="Filter sources"
-              className="w-full rounded border border-border bg-bg-tertiary py-1 pl-7 pr-2 text-xs text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
+              className="gloss-input h-[30px] w-full pl-8"
             />
           </div>
           <div className="grid grid-cols-2 gap-1">
@@ -807,7 +853,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
               aria-label="Filter by status"
-              className="rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text focus:border-accent focus:outline-none"
+              className="gloss-select h-[28px] text-xs"
             >
               <option value="all">All statuses</option>
               {sourceStatuses.map((status) => (
@@ -818,7 +864,7 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
               value={typeFilter}
               onChange={(event) => setTypeFilter(event.target.value)}
               aria-label="Filter by type"
-              className="rounded border border-border bg-bg-tertiary px-2 py-1 text-xs text-text focus:border-accent focus:outline-none"
+              className="gloss-select h-[28px] text-xs"
             >
               <option value="all">All types</option>
               {sourceTypes.map((type) => (
@@ -827,36 +873,30 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
             </select>
           </div>
         </div>
-        {dragActive && (
-          <div className="mt-2 flex items-center gap-1.5 rounded border border-accent/40 bg-accent/10 px-2 py-1 text-xs text-accent">
-            <Upload className="h-3 w-3" />
-            Drop files to import
-          </div>
-        )}
       </div>
 
       {showPaste && (
-        <div className="p-2 border-b border-border space-y-1">
+        <div className="gloss-rise space-y-1.5 border-b border-border bg-bg-secondary/40 p-2.5">
           <input
             type="text"
             value={pasteTitle}
             onChange={(e) => { pasteVersion.current += 1; setPasteTitle(e.target.value); }}
             placeholder="Title (optional)"
             aria-label="Pasted source title"
-            className="w-full px-2 py-1 text-xs bg-bg-tertiary border border-border rounded text-text placeholder:text-text-muted focus:outline-none focus:border-accent"
+            className="gloss-input w-full"
           />
           <textarea
             value={pasteText}
             onChange={(e) => { pasteVersion.current += 1; setPasteText(e.target.value); }}
             placeholder="Paste text here..."
             aria-label="Source text"
-            rows={4}
-            className="w-full px-2 py-1 text-xs bg-bg-tertiary border border-border rounded text-text placeholder:text-text-muted focus:outline-none focus:border-accent resize-none"
+            rows={6}
+            className="gloss-input h-auto w-full resize-y py-2 leading-relaxed"
           />
           <button
             onClick={handlePaste}
-            disabled={importingDraft}
-            className="w-full py-1 text-xs bg-accent text-white rounded hover:bg-accent-hover"
+            disabled={importingDraft || !pasteText.trim()}
+            className="gloss-btn gloss-btn-primary w-full"
           >
             Add Source
           </button>
@@ -864,14 +904,14 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
       )}
 
       {showUrl && (
-        <div className="p-2 border-b border-border space-y-2">
+        <div className="gloss-rise space-y-2 border-b border-border bg-bg-secondary/40 p-2.5">
           <input
             type="url"
             value={urlInput}
             onChange={(e) => { urlVersion.current += 1; setUrlInput(e.target.value); }}
             placeholder="https://example.com/article"
             aria-label="URL to import"
-            className="w-full px-2 py-1 text-xs bg-bg-tertiary border border-border rounded text-text placeholder:text-text-muted focus:outline-none focus:border-accent"
+            className="gloss-input w-full"
           />
           <label className="flex items-start gap-2 text-[10px] leading-snug text-text-muted">
             <input
@@ -888,26 +928,26 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
             onChange={(e) => { urlVersion.current += 1; setYoutubeLanguage(e.target.value); }}
             placeholder="Transcript language, e.g. en"
             aria-label="YouTube transcript language"
-            className="w-full px-2 py-1 text-xs bg-bg-tertiary border border-border rounded text-text placeholder:text-text-muted focus:outline-none focus:border-accent"
+            className="gloss-input w-full"
           />
           <button
             onClick={handleUrlImport}
             disabled={importingDraft || !urlInput.trim() || !urlConsent}
-            className="w-full py-1 text-xs bg-accent text-white rounded hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-btn gloss-btn-primary w-full"
           >
             Add URL
           </button>
           <button
             onClick={handleYouTubeTranscriptImport}
             disabled={importingDraft || !urlInput.trim() || !urlConsent}
-            className="w-full py-1 text-xs bg-bg-tertiary border border-border text-text rounded hover:bg-border disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-btn w-full"
           >
             Add YouTube Transcript
           </button>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-1">
+      <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {listRows.length > 0 ? (
           <Virtuoso
             data={listRows}
@@ -924,9 +964,17 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
         )}
 
         {sourceListLoading && noLoadedSources && (
-          <p className="text-xs text-text-muted text-center mt-4 px-2">
-            Loading sources...
-          </p>
+          <div className="space-y-2 px-3 pt-3" role="status" aria-label="Loading sources...">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-2">
+                <div className="gloss-skeleton h-4 w-4" />
+                <div className="flex-1 space-y-1">
+                  <div className="gloss-skeleton h-3" style={{ width: `${70 - i * 10}%` }} />
+                  <div className="gloss-skeleton h-2 w-1/3" />
+                </div>
+              </div>
+            ))}
+          </div>
         )}
         {sourceListUnavailable && noLoadedSources && (
           <div className="mt-4 px-2 text-center text-xs text-text-muted">
@@ -953,9 +1001,13 @@ export function SourcesPanel({ notebookId }: SourcesPanelProps) {
           </div>
         )}
         {!sourceListLoading && !sourceListUnavailable && !hasStatsSources && noLoadedSources && (
-          <p className="text-xs text-text-muted text-center mt-4 px-2">
-            No sources yet. Upload files, add a folder, or paste text.
-          </p>
+          <div className="mx-2 mt-6 rounded-[var(--radius-lg)] border border-dashed border-border px-4 py-8 text-center">
+            <Upload className="mx-auto h-6 w-6 text-accent" />
+            <p className="mt-3 text-[13px] text-text-secondary">No sources yet</p>
+            <p className="mt-1 text-xs leading-relaxed text-text-muted">
+              Upload files, add a folder, or paste text. You can also drop files anywhere on the window.
+            </p>
+          </div>
         )}
       </div>
     </div>

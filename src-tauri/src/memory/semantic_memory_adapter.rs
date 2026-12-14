@@ -493,7 +493,7 @@ fn upsert_failed_link_rows(
     chunks: &[Chunk],
     error: &str,
 ) -> Result<(), GlossError> {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
     for chunk in chunks {
         let sm_episode_id: Option<&str> = None;
         nb_db.conn().execute(
@@ -546,7 +546,7 @@ fn mark_source_links_status(
     status: &str,
     error: Option<&str>,
 ) -> Result<(), GlossError> {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
     nb_db.conn().execute(
         "UPDATE semantic_memory_links
          SET sync_status = ?1,
@@ -612,7 +612,7 @@ fn upsert_synced_link_rows(
         ));
     }
 
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
     for chunk in chunks {
         let digest = content_digest(&chunk.content);
         let Some((sm_chunk_id, mapped_digest)) = mappings.get(&chunk.id) else {
@@ -689,7 +689,7 @@ fn upsert_synced_subchunk_link_rows(
         ));
     }
 
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
     for subchunk in subchunks {
         let digest = content_digest(&subchunk.content);
         let Some((sm_chunk_id, mapped_digest)) = mappings.get(&subchunk.gloss_subchunk_id) else {
@@ -2223,7 +2223,7 @@ mod tests {
         let payload = serde_json::json!({
             "schema": "LiveSemanticMemorySmokeReceiptV1",
             "run_id": run_id,
-            "recorded_utc": chrono::Utc::now().to_rfc3339(),
+            "recorded_utc": crate::time_compat::now_rfc3339(),
             "status": "passed",
             "backend_used": response.backend_used,
             "fallback_used": response.fallback_used,

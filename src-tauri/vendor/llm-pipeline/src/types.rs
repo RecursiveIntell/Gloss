@@ -89,7 +89,8 @@ pub struct PipelineExecutionReceiptV1 {
     pub budget_debits: Vec<BudgetDebitV1>,
     pub response_digest: String,
     pub outcome: ExecutionOutcome,
-    pub recorded_time: chrono::DateTime<chrono::Utc>,
+    #[serde(with = "crate::time_compat::serde_rfc3339")]
+    pub recorded_time: crate::time_compat::Timestamp,
 }
 
 /// Input to a pipeline execution.

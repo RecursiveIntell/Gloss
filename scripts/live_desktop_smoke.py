@@ -1372,6 +1372,12 @@ def main() -> int:
             details["last_click_readiness"] = next((item for item in reversed(driver.trace) if "click_readiness" in item), None)
             try:
                 details["visible_ui_text"] = driver.text()[-8000:]
+                details["bubble_debug"] = driver.execute("""const els=[...document.querySelectorAll('.gloss-assistant-bubble')]; return els.map(el=>{
+const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
+let f=key?el[key]:null, found=null;
+for(let i=0; f && i<12; i++, f=f.return){ if(f.memoizedProps && f.memoizedProps.msg){ found=f.memoizedProps.msg; break; } }
+return {text:el.innerText, id:el.dataset.chatMessageId||null, role:el.dataset.chatMessageRole||null,
+ msg: found?{id:found.id, len:(found.content||'').length, content:(found.content||'').slice(0,30), created_at:found.created_at}:null};});""")
                 driver.snapshot("failure", root)
                 screenshot = driver.call("GET", "/screenshot")
                 (root / "failure.png").write_bytes(base64.b64decode(screenshot, validate=True))

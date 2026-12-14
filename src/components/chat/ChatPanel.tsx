@@ -612,12 +612,12 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
             ref={listRef}
             data={messages}
             context={{ streamingContent: isStreaming ? streamingContent : "" }}
-            computeItemKey={(_index, message) => message.id}
+            computeItemKey={(_index, message) => `${message.id}:${message.content.length}`}
             atBottomStateChange={(value) => setBottomState({ notebookId, conversationId: activeConversationId, atBottom: value })}
             totalListHeightChanged={followMeasuredHeight}
             followOutput="auto"
             initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-            itemContent={(_index, msg) => <MessageRow key={msg.id} msg={msg} />}
+            itemContent={(_index, msg) => <MessageRow key={`${msg.id}:${msg.content.length}`} msg={msg} />}
             components={CHAT_LIST_COMPONENTS}
           /> : (isStreaming && !backgroundStream && streamingContent
             ? <StreamingMessage content={streamingContent} /> : null)}

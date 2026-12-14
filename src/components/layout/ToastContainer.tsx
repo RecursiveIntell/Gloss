@@ -33,7 +33,7 @@ function ToastItem({ toast }: { toast: Toast }) {
     // desktop harness observes action outcomes (including successes) through
     // [role="alert"] and reads that title.
     <div
-      className="gloss-toast pointer-events-auto flex w-[360px] max-w-full items-start gap-2.5 px-3 py-2.5"
+      className="gloss-toast pointer-events-none flex w-[360px] max-w-full items-start gap-2.5 px-3 py-2.5"
       style={{ borderLeftColor: accentMap[toast.type] }}
       role="alert"
       aria-live={toast.type === "error" ? "assertive" : "polite"}
@@ -48,7 +48,7 @@ function ToastItem({ toast }: { toast: Toast }) {
         {(long || toast.type === "error") && (
           <div className="mt-1.5 flex gap-3 text-[11px]">
             {long && (
-              <button type="button" onClick={() => setExpanded((v) => !v)} className="text-accent hover:underline">
+              <button type="button" onClick={() => setExpanded((v) => !v)} className="pointer-events-auto text-accent hover:underline">
                 {expanded ? "Show less" : "Show more"}
               </button>
             )}
@@ -56,7 +56,7 @@ function ToastItem({ toast }: { toast: Toast }) {
               <button
                 type="button"
                 onClick={() => { void navigator.clipboard?.writeText(`${toast.title}: ${toast.message}`).then(() => setCopied(true)).catch(() => undefined); }}
-                className="inline-flex items-center gap-1 text-text-muted hover:text-text"
+                className="pointer-events-auto inline-flex items-center gap-1 text-text-muted hover:text-text"
               >
                 <Copy className="h-3 w-3" />{copied ? "Copied" : "Copy details"}
               </button>
@@ -67,7 +67,7 @@ function ToastItem({ toast }: { toast: Toast }) {
       <button
         onClick={() => removeToast(toast.id)}
         aria-label={`Dismiss ${toast.title}`}
-        className="gloss-icon-btn h-6 w-6 shrink-0"
+        className="gloss-icon-btn pointer-events-auto h-6 w-6 shrink-0"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -81,7 +81,7 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-10 right-4 z-[55] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2">
+    <div className="pointer-events-none fixed top-14 right-4 z-[55] flex max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} />
       ))}

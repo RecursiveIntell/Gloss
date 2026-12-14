@@ -868,7 +868,7 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
     def wait_for_answer(self, previous: str | None, label: str) -> dict:
         def completed():
             state = self.answer_snapshot()
-            return state if state["at_end"] and state["latest"] and state["id"] and state["id"] != previous and not state["streaming"] else None
+            return state if state["at_end"] and state["latest"] and state["id"] and state["id"] != previous and not state["streaming"] and state["text"].strip() else None
         return self.ui.wait(completed, timeout=180, label=label)
 
     def answer_id(self) -> str | None:

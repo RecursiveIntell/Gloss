@@ -431,6 +431,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       (streamingMessageId && streamingMessageId === messageId) ||
       pendingMessageIds[messageId];
     if (!accepted) return;
+    const activeNotebookId = useNotebookStore.getState().activeNotebookId;
+    // Hydrate the persisted terminal answer BEFORE clearing streaming state so
+    // a render cannot expose an empty assistant placeholder between the done
+    // event and canonical history.
+    if (streamingNotebookId === notebookId && activeNotebookId === notebookId && get().activeConversationId === conversationId) {
+      await get().rehydrateConversation(notebookId, conversationId);
+    }
     set((state) => ({
       pendingEvidence: Object.fromEntries(
         Object.entries(state.pendingEvidence).filter(([id]) => id !== messageId)
@@ -446,10 +453,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       streamingError: null,
       streamingStatus: null,
     }));
-    const activeNotebookId = useNotebookStore.getState().activeNotebookId;
-    if (streamingNotebookId === notebookId && activeNotebookId === notebookId && get().activeConversationId === conversationId) {
-      await get().rehydrateConversation(notebookId, conversationId);
-    }
   },
 
   setStreamingError: (_notebookId, _conversationId, messageId, error) => {

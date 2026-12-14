@@ -1087,14 +1087,15 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
         # Edit-and-rerun is the explicit UI retry action, bounded to a short
         # replacement prompt so completion rather than a second cancel is proven.
         self.ui.click_ref(self.ui.find_visible('button[title="Edit and rerun"]', last=True))
-        # Use a numeric target distinct from the prior answer so a tiny model
-        # cannot echo the earlier token while replacing the edited query.
-        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly 4721. /no_think")
+        # Use a distinct alphanumeric target: the tiny model reliably answers it,
+        # and it is not parsed as a Markdown ordered-list marker (a bare "4721."
+        # answer renders as <ol start="4721"><li></li></ol> with no text content).
+        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly RETRY_OK_42. /no_think")
         previous = self.jump_to_latest()["id"]
         self.ui.click('button[aria-label="Rerun edited message"]')
         self.jump_to_latest()
         retry_answer = self.wait_for_answer(previous, "explicit edit-and-rerun complete")
-        self.check("4721" in retry_answer["text"], "explicit retry produced a completed model response")
+        self.check("RETRY_OK_42" in retry_answer["text"], "explicit retry produced a completed model response")
         self.evidence(0, 0, False, requested_none=True)
         self.record(self.case_id, "Observed real streamed tokens, stopped through the UI, saw the explicit cancellation alert without a new completed answer, restarted and verified the prior saved answer, then used Edit and rerun for a successful explicit retry.")
 
@@ -1372,12 +1373,6 @@ def main() -> int:
             details["last_click_readiness"] = next((item for item in reversed(driver.trace) if "click_readiness" in item), None)
             try:
                 details["visible_ui_text"] = driver.text()[-8000:]
-                details["bubble_debug"] = driver.execute("""const els=[...document.querySelectorAll('.gloss-assistant-bubble')]; return els.map(el=>{
-const key=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
-let f=key?el[key]:null, found=null;
-for(let i=0; f && i<12; i++, f=f.return){ if(f.memoizedProps && f.memoizedProps.msg){ found=f.memoizedProps.msg; break; } }
-return {text:el.innerText, id:el.dataset.chatMessageId||null, role:el.dataset.chatMessageRole||null,
- msg: found?{id:found.id, len:(found.content||'').length, content:(found.content||'').slice(0,30), created_at:found.created_at}:null};});""")
                 driver.snapshot("failure", root)
                 screenshot = driver.call("GET", "/screenshot")
                 (root / "failure.png").write_bytes(base64.b64decode(screenshot, validate=True))

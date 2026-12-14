@@ -417,6 +417,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       streamingMessageId,
       streamingNotebookId,
       pendingMessageIds,
+      streamingContent,
     } = get();
     // Terminal event: MUST be processed even after a notebook switch so the
     // frontend exits streaming state. But an old notebook's assistant text must
@@ -432,6 +433,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       pendingMessageIds[messageId];
     if (!accepted) return;
     set((state) => ({
+      messages: streamingContent
+        ? state.messages.map((message) => message.id === messageId ? { ...message, content: streamingContent } : message)
+        : state.messages,
       pendingEvidence: Object.fromEntries(
         Object.entries(state.pendingEvidence).filter(([id]) => id !== messageId)
       ),

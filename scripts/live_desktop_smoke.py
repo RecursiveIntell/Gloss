@@ -1087,12 +1087,14 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
         # Edit-and-rerun is the explicit UI retry action, bounded to a short
         # replacement prompt so completion rather than a second cancel is proven.
         self.ui.click_ref(self.ui.find_visible('button[title="Edit and rerun"]', last=True))
-        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly RETRY_GLOSS. /no_think")
+        # Use a numeric target distinct from the prior answer so a tiny model
+        # cannot echo the earlier token while replacing the edited query.
+        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly 4721. /no_think")
         previous = self.jump_to_latest()["id"]
         self.ui.click('button[aria-label="Rerun edited message"]')
         self.jump_to_latest()
         retry_answer = self.wait_for_answer(previous, "explicit edit-and-rerun complete")
-        self.check("RETRY_GLOSS" in retry_answer["text"], "explicit retry produced a completed model response")
+        self.check("4721" in retry_answer["text"], "explicit retry produced a completed model response")
         self.evidence(0, 0, False, requested_none=True)
         self.record(self.case_id, "Observed real streamed tokens, stopped through the UI, saw the explicit cancellation alert without a new completed answer, restarted and verified the prior saved answer, then used Edit and rerun for a successful explicit retry.")
 

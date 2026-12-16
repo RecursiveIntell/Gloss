@@ -108,7 +108,7 @@ pub fn create_notebook_staged(
             &staged.path.join("exports/notebook_create_receipt.json"),
             &serde_json::json!({
                 "schema": "NotebookCreateReceiptV1", "notebook_id": staged.id,
-                "directory": staged.destination, "recorded_utc": chrono::Utc::now().to_rfc3339()
+                "directory": staged.destination, "recorded_utc": crate::time_compat::now_rfc3339()
             }),
         )?;
         staged.publish(app_db, name, 0)?;
@@ -155,7 +155,7 @@ pub fn quarantine_notebook(
         original_directory: notebook.directory,
         quarantine_directory: quarantine.to_string_lossy().into_owned(),
         projection_directory: projection.to_string_lossy().into_owned(),
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     };
     if let Err(error) = write_json(&quarantine.join("delete_intent.json"), &receipt) {
         let _ = fs::remove_dir(&quarantine);

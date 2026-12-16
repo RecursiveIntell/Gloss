@@ -29,6 +29,9 @@
     "installer-smoke": "python3 validation/gloss_installer_smoke_gate.py --repo . --build"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
     "@tauri-apps/api": "2.11.1",
     "@tauri-apps/plugin-dialog": "2.7.2",
     "@tauri-apps/plugin-fs": "2.5.1",
@@ -43,6 +46,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4",
     "@tauri-apps/cli": "2.11.4",
     "@types/react": "^19.2.18",

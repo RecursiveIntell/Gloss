@@ -12,13 +12,10 @@ import {
   Map,
   Network,
   OctagonX,
-  PieChart,
-  Presentation,
   RefreshCw,
   Rows3,
   Sparkles,
   Timer,
-  Volume2,
 } from "lucide-react";
 import { useSourceStore } from "../../stores/sourceStore";
 import { useStudioStore } from "../../stores/studioStore";
@@ -51,9 +48,6 @@ const OUTPUT_TYPES = [
   { id: "briefing_doc", label: "Briefing", icon: BookOpen },
   { id: "study_guide", label: "Study", icon: GraduationCap },
   { id: "custom_report", label: "Custom", icon: FileEdit },
-  { id: "slide_deck", label: "Slides", icon: Presentation },
-  { id: "infographic", label: "Infographic", icon: PieChart },
-  { id: "audio_overview", label: "Audio", icon: Volume2 },
 ] as const;
 
 export function StudioPanel({ notebookId }: StudioPanelProps) {

@@ -140,47 +140,50 @@ export function StatusBar() {
       : "Disconnected";
   const summaryModelLabel = queueStatus?.summary_backend.model ?? "Not configured";
 
+  const providerLabel = activeProviderId
+    ? chatConnected === null ? "Provider not checked" : chatConnected
+      ? "Provider reachable"
+      : "Provider unreachable"
+    : "Provider unknown";
+  const memoryWarn = !memoryStatus || memoryStatus.degraded || !memoryStatus.available;
+
   return (
-    <div className="gloss-mono flex min-h-[var(--statusbar-h)] shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-bg-secondary px-3 py-1 text-[10px] text-text-muted">
-      <div className="flex items-center gap-1.5">
+    <footer className="gloss-statusbar gloss-mono flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-0.5 text-[10.5px] text-text-muted">
+      <div className="gloss-status-item" title={activeProviderId ? `Chat provider: ${activeProviderId}` : undefined}>
         {chatConnected ? (
-          <Wifi className="w-3 h-3 text-success" />
+          <Wifi className="h-3 w-3 text-success" />
         ) : chatConnected === false ? (
-          <WifiOff className="w-3 h-3 text-error" />
-        ) : <Loader2 className="w-3 h-3 text-text-muted" />}
-        <span>
-          {activeProviderId
-            ? chatConnected === null ? "Provider not checked" : chatConnected
-              ? "Provider reachable"
-              : "Provider unreachable"
-            : "Provider unknown"}
-        </span>
+          <WifiOff className="h-3 w-3 text-error" />
+        ) : <Loader2 className="h-3 w-3 text-text-muted" />}
+        <span className={chatConnected === false ? "text-error" : undefined}>{providerLabel}</span>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="gloss-status-item hidden xl:inline-flex">
         <span>Chat provider: {activeProviderId ?? "unknown"}</span>
       </div>
       <div
-        className={`flex items-center gap-1.5 ${selectedModelAvailable ? "" : "text-warning"}`}
+        className={`gloss-status-item min-w-0 ${selectedModelAvailable ? "" : "text-warning"}`}
         title={selectedModelIssue ?? undefined}
       >
-        {!selectedModelAvailable && <AlertTriangle className="w-3 h-3 text-warning" />}
-        <span>
+        {!selectedModelAvailable && <AlertTriangle className="h-3 w-3 shrink-0 text-warning" />}
+        <span className="truncate">
           Chat model: {activeModel}
           {selectedModelIssue ? ` (${selectedModelIssue})` : ""}
         </span>
       </div>
       <button
+        type="button"
         onClick={() => setHealthOpen((open) => !open)}
-        className="relative flex items-center gap-1.5 hover:text-text"
+        className="gloss-status-item relative"
         title={memoryTooltip}
         aria-label="Health status"
+        aria-expanded={healthOpen}
       >
         {memoryState === "checking" ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : !memoryStatus || memoryStatus.degraded || !memoryStatus.available ? (
-          <AlertTriangle className="w-3 h-3 text-warning" />
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : memoryWarn ? (
+          <AlertTriangle className="h-3 w-3 text-warning" />
         ) : (
-          <Database className="w-3 h-3" />
+          <Database className="h-3 w-3" />
         )}
         <span>
           Memory: {memoryBackendLabel}
@@ -189,8 +192,11 @@ export function StatusBar() {
             ` (${memoryStatus.index_sync_status})`}
         </span>
         {healthOpen && (
-          <div className="absolute bottom-7 left-0 z-40 w-80 rounded border border-border bg-bg-secondary p-3 text-left text-xs shadow-xl">
-            <div className="mb-2 font-medium text-text">Health</div>
+          <div className="gloss-modal absolute bottom-8 left-0 z-40 w-[22rem] cursor-default p-3.5 text-left font-sans text-xs" onClick={(event) => event.stopPropagation()}>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-text">Retrieval health</span>
+              <span className={`gloss-chip ${memoryWarn ? "gloss-chip-warn" : "gloss-chip-ok"}`}>{memoryWarn ? "attention" : "healthy"}</span>
+            </div>
             <div className="space-y-1 text-text-secondary">
               <HealthLine label="Status read" value={memoryState} />
               {memoryError && <HealthLine label="Read error" value={memoryError} />}
@@ -239,43 +245,42 @@ export function StatusBar() {
         )}
       </button>
       <div
-        className="flex items-center gap-1.5"
+        className="gloss-status-item"
         title={summaryDiagnostic || summaryModelLabel}
       >
         {!summaryBackendReady ? (
-          <AlertTriangle className="w-3 h-3 text-warning" />
+          <AlertTriangle className="h-3 w-3 text-warning" />
         ) : backgroundConnected ? (
-          <Wifi className="w-3 h-3 text-success" />
+          <Wifi className="h-3 w-3 text-success" />
         ) : (
-          <WifiOff className="w-3 h-3 text-error" />
+          <WifiOff className="h-3 w-3 text-error" />
         )}
         <span>Background: {backgroundStatus}</span>
       </div>
 
       {embeddingStatus && (
-        <div className="flex items-center gap-1.5 text-warning">
-          <span>Embedding {embeddingStatus.state}: {embeddingStatus.message}</span>
+        <div className="gloss-status-item min-w-0 max-w-[42ch] text-warning" title={embeddingStatus.message}>
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          <span className="truncate">Embedding {embeddingStatus.state}: {embeddingStatus.message}</span>
         </div>
       )}
 
       {gateOwnerLabel && (
-        <div className="flex items-center gap-1.5 text-text-muted" title={gateOwnerLabel}>
-          <span>Runtime: {gateOwnerLabel}</span>
+        <div className="gloss-status-item min-w-0 max-w-[36ch] text-text-muted" title={gateOwnerLabel}>
+          <span className="truncate">Runtime: {gateOwnerLabel}</span>
         </div>
       )}
 
       {/* Summary queue status — always visible */}
-      <div className="flex items-center gap-1.5">
-        {/* Status icon */}
+      <div className="gloss-status-item">
         {isPaused ? (
-          <Pause className="w-3 h-3 text-warning" />
+          <Pause className="h-3 w-3 text-warning" />
         ) : isProcessing ? (
-          <Loader2 className="w-3 h-3 animate-spin text-accent" />
+          <Loader2 className="h-3 w-3 animate-spin text-accent" />
         ) : needsSummaries ? (
-          <Sparkles className="w-3 h-3 text-warning" />
+          <Sparkles className="h-3 w-3 text-warning" />
         ) : null}
 
-        {/* Status text */}
         <span
           className={
             isPaused
@@ -302,7 +307,7 @@ export function StatusBar() {
           <button
             onClick={handleGenerate}
             disabled={!canGenerate || generating}
-            className="px-1.5 py-0.5 rounded bg-accent/20 text-accent hover:bg-accent/30 disabled:opacity-50"
+            className="rounded bg-accent/20 px-1.5 py-0.5 text-accent hover:bg-accent/30 disabled:opacity-50"
             title={canGenerate ? "Generate missing summaries" : summaryDiagnostic || "Background summary backend is not ready"}
           >
             {generating ? "Queuing..." : "Generate"}
@@ -311,20 +316,21 @@ export function StatusBar() {
 
         <button
           onClick={handleTogglePause}
-          className="p-0.5 rounded hover:bg-bg-tertiary text-text-muted hover:text-text"
+          className="rounded p-0.5 text-text-muted hover:bg-bg-tertiary hover:text-text"
           title={isPaused ? "Switch to automatic summaries" : "Switch to manual summary mode"}
+          aria-label={isPaused ? "Switch to automatic summaries" : "Switch to manual summary mode"}
         >
           {isPaused ? (
-            <Play className="w-3 h-3" />
+            <Play className="h-3 w-3" />
           ) : (
-            <Pause className="w-3 h-3" />
+            <Pause className="h-3 w-3" />
           )}
         </button>
       </div>
 
       {stats && (
-        <div className="flex items-center gap-1.5 ml-auto">
-          <Database className="w-3 h-3" />
+        <div className="gloss-status-item ml-auto">
+          <Database className="h-3 w-3" />
           <span>
             {stats.source_count} sources
             {stats.chunk_count > 0 && ` · ${stats.chunk_count} chunks`}
@@ -332,22 +338,22 @@ export function StatusBar() {
               ` · ${stats.total_words.toLocaleString()} words`}
           </span>
           {stats.error_count > 0 && (
-            <span className="text-error flex items-center gap-0.5">
-              <AlertTriangle className="w-3 h-3" />
-              {stats.error_count} errors
+            <span className="flex items-center gap-0.5 text-error">
+              <AlertTriangle className="h-3 w-3" />
+              {stats.error_count} {stats.error_count === 1 ? "error" : "errors"}
             </span>
           )}
         </div>
       )}
-    </div>
+    </footer>
   );
 }
 
 function HealthLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[7.5rem_1fr] gap-2">
+    <div className="grid grid-cols-[8rem_1fr] gap-2">
       <span className="text-text-muted">{label}</span>
-      <span className="break-words text-text-secondary">{value}</span>
+      <span className="gloss-mono break-words text-[11px] text-text-secondary">{value}</span>
     </div>
   );
 }

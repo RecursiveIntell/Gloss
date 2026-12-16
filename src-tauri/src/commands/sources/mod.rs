@@ -3814,7 +3814,7 @@ pub async fn quarantine_failed_imports(
         quarantined_sources: quarantined,
         deleted_sources: 0,
         cancelled_queue_jobs: cancelled,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -3836,7 +3836,7 @@ pub async fn delete_failed_imports(
         quarantined_sources: 0,
         deleted_sources: failed_ids.len(),
         cancelled_queue_jobs: cancelled,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -4149,7 +4149,7 @@ pub async fn retry_failed_imports(
         completed_sources,
         failed_sources,
         errors,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -5026,7 +5026,13 @@ pub async fn semantic_memory_vector_artifact_status(
         let mut statement = db.conn().prepare(
             "SELECT c.source_id, COUNT(*) FROM chunks c JOIN sources s ON s.id = c.source_id GROUP BY c.source_id ORDER BY c.source_id"
         )?;
-        let source_ids = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, usize>(1)?)))?
+        let source_ids = statement.query_map([], |row| {
+            // COUNT(*) is a non-negative i64; rusqlite 0.41 has no usize FromSql.
+            let count = usize::try_from(row.get::<_, i64>(1)?).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Integer, Box::new(error))
+            })?;
+            Ok((row.get::<_, String>(0)?, count))
+        })?
             .collect::<Result<Vec<_>, _>>()?;
         let latest_probe = latest_retrieval_probe_turbo_proof(db.conn(), &notebook_id)?;
         let metadata = db.embedding_index_metadata(crate::db::notebook_db::SEMANTIC_MEMORY_INDEX_ID)?;

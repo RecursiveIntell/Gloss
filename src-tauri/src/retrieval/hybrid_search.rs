@@ -112,6 +112,10 @@ pub fn local_retrieval_outcome(
 /// When `query_embedding` is `Some`, the dense path uses it directly and
 /// skips the `embed_one` call. When `None`, the function falls back to
 /// calling `embedder.embed_one(query)` as before.
+///
+/// Test-only: the live path uses `local_retrieval_outcome_with_query_variants`
+/// so the SPEC §7.1 multi-angle rewrite variants reach scoped retrieval.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn local_retrieval_outcome_with_query(
     query: &str,
@@ -140,41 +144,8 @@ pub fn local_retrieval_outcome_with_query(
     )
 }
 
-/// Provider-aware local retrieval variant for SPEC §7.1 multi-angle retrieval.
-/// The LLM rewrite step is fail-open and bounded to avoid blocking chat.
 #[allow(clippy::too_many_arguments)]
-#[allow(dead_code)]
-pub async fn local_retrieval_outcome_with_provider(
-    query: &str,
-    provider: Option<&dyn LlmProvider>,
-    nb_db: &NotebookDb,
-    embedder: Option<&EmbeddingService>,
-    index: Option<&HnswIndex>,
-    query_embedding: Option<&[f32]>,
-    dense_block_reason: Option<RetrievalReasonCode>,
-    native_indexing_enabled: bool,
-    scope: &ResolvedSourceScope,
-    top_k: usize,
-    trace_ref: String,
-) -> Result<RetrievalOutcome, GlossError> {
-    let queries = rewrite_query_multi_angle(query, provider).await;
-    local_retrieval_outcome_with_query_variants(
-        query,
-        &queries,
-        nb_db,
-        embedder,
-        index,
-        query_embedding,
-        dense_block_reason,
-        native_indexing_enabled,
-        scope,
-        top_k,
-        trace_ref,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn local_retrieval_outcome_with_query_variants(
+pub fn local_retrieval_outcome_with_query_variants(
     query: &str,
     query_variants: &[String],
     nb_db: &NotebookDb,
@@ -1048,6 +1019,173 @@ mod tests {
             embedding_id: None,
             embedding_model: None,
         }
+    }
+
+    struct ScriptedRewriteProvider {
+        response: Result<String, String>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl LlmProvider for ScriptedRewriteProvider {
+        async fn list_models(&self) -> Result<Vec<crate::providers::ModelInfo>, GlossError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Err(error) = &self.response {
+                return Err(GlossError::Other(error.clone()));
+            }
+            Ok(vec![crate::providers::ModelInfo {
+                id: "scripted".to_string(),
+                display_name: "scripted".to_string(),
+                provider: crate::providers::ProviderType::Ollama,
+                parameter_size: None,
+                context_window: None,
+            }])
+        }
+
+        async fn chat(
+            &self,
+            _request: crate::providers::ChatRequest,
+            _ctx: crate::providers::LlmExecutionContext,
+        ) -> Result<
+            std::pin::Pin<
+                Box<
+                    dyn futures::Stream<Item = Result<crate::providers::ChatToken, GlossError>>
+                        + Send,
+                >,
+            >,
+            GlossError,
+        > {
+            let response = self.response.clone().map_err(GlossError::Other)?;
+            let token = crate::providers::ChatToken {
+                token: response,
+                done: true,
+            };
+            Ok(Box::pin(futures::stream::iter([Ok(token)])))
+        }
+
+        async fn health_check(&self) -> Result<bool, GlossError> {
+            Ok(true)
+        }
+        fn provider_type(&self) -> crate::providers::ProviderType {
+            crate::providers::ProviderType::Ollama
+        }
+    }
+
+    fn assert_outcome_queries(outcome: &RetrievalOutcome, expected: &[&str]) {
+        let detail = outcome
+            .engines
+            .iter()
+            .find(|engine| engine.engine == "bm25_fts5")
+            .and_then(|engine| engine.detail.as_deref())
+            .expect("BM25 outcome detail");
+        let recorded_json = detail
+            .split("queries_used=")
+            .nth(1)
+            .expect("queries_used marker in BM25 detail")
+            .split("; sanitized_fts_queries=")
+            .next()
+            .expect("queries_used payload in BM25 detail");
+        let recorded: Vec<String> = serde_json::from_str(recorded_json).unwrap();
+        assert_eq!(recorded, expected);
+    }
+
+    async fn rewritten_queries(query: &str, provider: Option<&dyn LlmProvider>) -> Vec<String> {
+        rewrite_query_multi_angle(query, provider).await
+    }
+
+    #[tokio::test]
+    async fn multi_angle_rewrites_reach_scoped_bm25_recorded_outcome_and_preserve_scope() {
+        let dir = tempdir().unwrap();
+        let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
+        let selected = source("selected");
+        let deselected = source("deselected");
+        db.insert_source(&selected).unwrap();
+        db.insert_source(&deselected).unwrap();
+        let mut chosen = chunk("chosen", "selected");
+        chosen.content = "originalword selected material".to_string();
+        db.insert_chunk(&chosen).unwrap();
+        let mut forbidden = chunk("forbidden", "deselected");
+        forbidden.content = "rewriteonlyterm secret material".to_string();
+        db.insert_chunk(&forbidden).unwrap();
+        let scope =
+            SourceScope::Explicit(vec!["selected".to_string()]).resolve(&[selected, deselected]);
+        let provider = ScriptedRewriteProvider {
+            response: Ok("rewriteonlyterm\nsecondrewrite".to_string()),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let variants = rewritten_queries("originalword", Some(&provider)).await;
+        let outcome = local_retrieval_outcome_with_query_variants(
+            "originalword",
+            &variants,
+            &db,
+            None,
+            None,
+            None,
+            Some(RetrievalReasonCode::EmbedderUnavailable),
+            false,
+            &scope,
+            10,
+            "rewrite-proof".to_string(),
+        )
+        .unwrap();
+        assert_outcome_queries(
+            &outcome,
+            &["originalword", "rewriteonlyterm", "secondrewrite"],
+        );
+        assert!(outcome
+            .results
+            .iter()
+            .any(|result| result.chunk_id.as_deref() == Some("chosen")));
+        assert!(
+            !outcome
+                .results
+                .iter()
+                .any(|result| result.chunk_id.as_deref() == Some("forbidden")),
+            "rewrite-only match from deselected source must be excluded"
+        );
+        assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn rewrite_provider_error_fails_open_to_original_query_and_retrieval_succeeds() {
+        let dir = tempdir().unwrap();
+        let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
+        let selected = source("selected");
+        db.insert_source(&selected).unwrap();
+        let mut record = chunk("original-match", "selected");
+        record.content = "originalword searchable material".to_string();
+        db.insert_chunk(&record).unwrap();
+        let scope = SourceScope::Explicit(vec!["selected".to_string()]).resolve(&[selected]);
+        let provider = ScriptedRewriteProvider {
+            response: Err("injected provider error".to_string()),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let variants = rewritten_queries("originalword", Some(&provider)).await;
+        let outcome = local_retrieval_outcome_with_query_variants(
+            "originalword",
+            &variants,
+            &db,
+            None,
+            None,
+            None,
+            Some(RetrievalReasonCode::EmbedderUnavailable),
+            false,
+            &scope,
+            10,
+            "rewrite-error-proof".to_string(),
+        )
+        .unwrap();
+        assert_outcome_queries(&outcome, &["originalword"]);
+        assert!(outcome
+            .results
+            .iter()
+            .any(|result| result.chunk_id.as_deref() == Some("original-match")));
+    }
+
+    #[tokio::test]
+    async fn absent_rewrite_provider_uses_original_query_only() {
+        let variants = rewritten_queries("originalword", None).await;
+        assert_eq!(variants, ["originalword"]);
     }
 
     #[test]

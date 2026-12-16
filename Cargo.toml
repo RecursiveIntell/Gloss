@@ -2,6 +2,7 @@
 members = ["src-tauri"]
 default-members = ["src-tauri"]
 exclude = [
+    "src-tauri/patched-crates",
     "src-tauri/vendor",
     "src-tauri/vendor/boundary-compiler",
     "src-tauri/vendor/forge-memory-bridge",
@@ -30,7 +31,7 @@ async-trait = "0.1"
 blake3 = "1.8.3"
 chrono = "0.4.44"
 proptest = "1.10.0"
-rusqlite = "0.32.1"
+rusqlite = "0.41.1"
 schemars = "0.8.22"
 serde = "1.0.228"
 serde_json = "1.0.149"
@@ -39,3 +40,19 @@ thiserror = "2.0.18"
 tokio = "1.50.0"
 tracing = "0.1.44"
 uuid = "1.22.0"
+
+# Advisory remediation (RUSTSEC-2026-0459, RUSTSEC-2026-0543).
+# Each directory starts from the exact crates.io bytes recorded in
+# src-tauri/patched-crates/BASES.json; every change on top of those bytes is
+# listed in src-tauri/patched-crates/PATCHES.md and checked by
+# validation/validate_patched_crates.py. Remove an entry once its owner
+# publishes a release that carries the same change.
+[patch.crates-io]
+agent-queue = { path = "src-tauri/patched-crates/agent-queue" }
+bitemporal-runtime = { path = "src-tauri/patched-crates/bitemporal-runtime" }
+forge-memory-bridge = { path = "src-tauri/patched-crates/forge-memory-bridge" }
+quant-governor = { path = "src-tauri/patched-crates/quant-governor" }
+scr-runtime-compression = { path = "src-tauri/patched-crates/scr-runtime-compression" }
+semantic-memory = { path = "src-tauri/patched-crates/semantic-memory" }
+semantic-memory-forge = { path = "src-tauri/patched-crates/semantic-memory-forge" }
+stack-ids = { path = "src-tauri/patched-crates/stack-ids" }

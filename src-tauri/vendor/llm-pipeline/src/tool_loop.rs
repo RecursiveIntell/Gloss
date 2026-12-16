@@ -553,14 +553,15 @@ struct OllamaFunctionCall {
 }
 
 fn build_tool_ctx(ctx: &ExecCtx, request: &ToolLoopRequest, attempt_id: &AttemptId) -> ToolCtx {
-    let deadline = chrono::Utc::now()
-        + chrono::Duration::from_std(ctx.limits.request_timeout)
-            .unwrap_or_else(|_| chrono::Duration::seconds(60));
+    let timeout = crate::time_compat::duration_from_std(ctx.limits.request_timeout)
+        .unwrap_or(crate::time_compat::SignedDuration::from_secs(60));
+    let now = crate::time_compat::now();
+    let deadline = crate::time_compat::checked_add(now, timeout).unwrap_or(now);
     ToolCtx {
         trace_ctx: ctx.trace_ctx.clone(),
         attempt_id: attempt_id.clone(),
         trial_id: TrialId::generate(),
-        deadline: Some(deadline.to_rfc3339()),
+        deadline: Some(crate::time_compat::to_rfc3339(deadline)),
         workload_class: Some("llm_pipeline_tool_loop".into()),
         budget_context: Some(ToolBudgetContext {
             budget_kind: Some("tool_loop".into()),

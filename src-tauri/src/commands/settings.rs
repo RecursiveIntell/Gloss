@@ -1411,7 +1411,7 @@ pub async fn repair_and_set_memory_profile(
             search_timeout_adjusted: false,
             retrieval_probe_elapsed_ms: None,
             final_profile,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         });
     }
 
@@ -1621,7 +1621,7 @@ pub async fn repair_and_set_memory_profile(
             search_timeout_adjusted,
             retrieval_probe_elapsed_ms,
             final_profile,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         })
     }
     .await;

@@ -105,3 +105,41 @@ export function onJobCompleted(
     }
   ).then((unlisten) => unlisten);
 }
+
+export type FileDropEvent =
+  | { type: "enter" }
+  | { type: "over" }
+  | { type: "drop"; paths: string[] }
+  | { type: "leave" };
+
+type NativeFilePaths = { paths: string[] };
+type NativeDragPosition = { position: { x: number; y: number } };
+
+/**
+ * OS file drag-and-drop. Tauri v2 intercepts native file drops before the
+ * webview (`dragDropEnabled` defaults to true), so HTML5 `drop` events never
+ * carry file paths; the real paths arrive on these window-level events.
+ * Uses the core event channel already granted by `core:event:allow-listen`.
+ */
+export async function onFileDrop(callback: (event: FileDropEvent) => void): Promise<() => void> {
+  const results = await Promise.allSettled([
+    listen<NativeFilePaths & NativeDragPosition>("tauri://drag-enter", () =>
+      callback({ type: "enter" })),
+    listen<NativeDragPosition>("tauri://drag-over", () =>
+      callback({ type: "over" })),
+    listen<NativeFilePaths & NativeDragPosition>("tauri://drag-drop", (event) =>
+      callback({ type: "drop", paths: event.payload?.paths ?? [] })),
+    listen<null>("tauri://drag-leave", () => callback({ type: "leave" })),
+  ]);
+  const cleanup = () => {
+    for (const result of results) {
+      if (result.status === "fulfilled") result.value();
+    }
+  };
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) {
+    cleanup();
+    throw failure.reason;
+  }
+  return cleanup;
+}

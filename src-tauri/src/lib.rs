@@ -15,6 +15,8 @@ mod retrieval;
 mod settings_contract;
 mod state;
 mod studio;
+#[path = "../time_compat.rs"]
+mod time_compat;
 mod tool_invocation;
 
 use state::AppState;

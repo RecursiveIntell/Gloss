@@ -65,6 +65,7 @@ class VerifyReleaseContractTests(unittest.TestCase):
                 "python_validation_contracts",
                 "native_owner_contracts",
                 "turbo_quant_runtime_contracts",
+                "chrono_compat_oracle",
                 "cargo_check_default",
                 "cargo_check_semantic_memory_backend",
                 "cargo_check_semantic_memory_turbo_quant",

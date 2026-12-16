@@ -244,7 +244,7 @@ where
                 &serde_json::to_string(&final_output).unwrap_or_default(),
             ),
             outcome: ExecutionOutcome::Success,
-            recorded_time: chrono::Utc::now(),
+            recorded_time: crate::time_compat::now(),
         };
         // Store via interior mutability (RefCell) — safe because this is &mut self
         // and each call gets a fresh pipeline reference.

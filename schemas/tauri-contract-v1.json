@@ -1434,6 +1434,38 @@
       "terminal_status": "conditional",
       "rationale": "Folder scan is an operator-progress signal; product UI consumes batch-created and batch-complete receipts."
     },
+    "tauri://drag-enter": {
+      "emitters": [],
+      "listeners": ["src/lib/events.ts"],
+      "payload_schema_ref": "NativeFilePaths & NativeDragPosition",
+      "sequence_scope": "per-native-file-drag",
+      "terminal_status": "nonterminal",
+      "rationale": "Emitted by the Tauri runtime, not by Gloss."
+    },
+    "tauri://drag-over": {
+      "emitters": [],
+      "listeners": ["src/lib/events.ts"],
+      "payload_schema_ref": "NativeDragPosition",
+      "sequence_scope": "per-native-file-drag",
+      "terminal_status": "nonterminal",
+      "rationale": "Emitted by the Tauri runtime, not by Gloss."
+    },
+    "tauri://drag-drop": {
+      "emitters": [],
+      "listeners": ["src/lib/events.ts"],
+      "payload_schema_ref": "NativeFilePaths & NativeDragPosition",
+      "sequence_scope": "per-native-file-drag",
+      "terminal_status": "terminal",
+      "rationale": "Emitted by the Tauri runtime, not by Gloss. Terminates the drag, not source ingestion."
+    },
+    "tauri://drag-leave": {
+      "emitters": [],
+      "listeners": ["src/lib/events.ts"],
+      "payload_schema_ref": "null",
+      "sequence_scope": "per-native-file-drag",
+      "terminal_status": "terminal",
+      "rationale": "Emitted by the Tauri runtime, not by Gloss. No import occurs on leave."
+    },
     "status:embedding_model": {
       "emitters": [
         "src-tauri/src/state.rs"

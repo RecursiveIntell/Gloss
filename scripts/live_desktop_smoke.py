@@ -133,10 +133,13 @@ def collect_desktop_failure_evidence(root: Path) -> dict:
                     deadline = time.monotonic() + 1
                     connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
                     # A stored view cannot redirect the collector into settings or other tables.
+                    # SQLite >= 3.5x authorizes the column DEFAULT expression of any column a
+                    # statement reads; the canonical `messages.created_at DEFAULT (datetime('now'))`
+                    # therefore reports `datetime`. It is a pure function and cannot read tables.
                     connection.set_authorizer(lambda action, first, second, _db, _trigger:
                         sqlite3.SQLITE_OK if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_TRANSACTION)
                         or action == sqlite3.SQLITE_READ and first in ("messages", "prompt_receipts")
-                        or action == sqlite3.SQLITE_FUNCTION and second in ("substr", "length", "count")
+                        or action == sqlite3.SQLITE_FUNCTION and second in ("substr", "length", "count", "datetime")
                         else sqlite3.SQLITE_DENY)
                     connection.execute("BEGIN")
                     latest = connection.execute("SELECT conversation_id FROM messages ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -865,7 +868,7 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
     def wait_for_answer(self, previous: str | None, label: str) -> dict:
         def completed():
             state = self.answer_snapshot()
-            return state if state["at_end"] and state["latest"] and state["id"] and state["id"] != previous and not state["streaming"] else None
+            return state if state["at_end"] and state["latest"] and state["id"] and state["id"] != previous and not state["streaming"] and state["text"].strip() else None
         return self.ui.wait(completed, timeout=180, label=label)
 
     def answer_id(self) -> str | None:
@@ -1084,12 +1087,15 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
         # Edit-and-rerun is the explicit UI retry action, bounded to a short
         # replacement prompt so completion rather than a second cancel is proven.
         self.ui.click_ref(self.ui.find_visible('button[title="Edit and rerun"]', last=True))
-        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly RETRY_GLOSS. /no_think")
+        # Use a distinct alphanumeric target: the tiny model reliably answers it,
+        # and it is not parsed as a Markdown ordered-list marker (a bare "4721."
+        # answer renders as <ol start="4721"><li></li></ol> with no text content).
+        self.ui.fill('textarea[aria-label="Chat message"]', "Reply with exactly RETRY_OK_42. /no_think")
         previous = self.jump_to_latest()["id"]
         self.ui.click('button[aria-label="Rerun edited message"]')
         self.jump_to_latest()
         retry_answer = self.wait_for_answer(previous, "explicit edit-and-rerun complete")
-        self.check("RETRY_GLOSS" in retry_answer["text"], "explicit retry produced a completed model response")
+        self.check("RETRY_OK_42" in retry_answer["text"], "explicit retry produced a completed model response")
         self.evidence(0, 0, False, requested_none=True)
         self.record(self.case_id, "Observed real streamed tokens, stopped through the UI, saw the explicit cancellation alert without a new completed answer, restarted and verified the prior saved answer, then used Edit and rerun for a successful explicit retry.")
 
@@ -1199,6 +1205,8 @@ return {ready:current && in_view && !!hit && (hit===button || button.contains(hi
         self.sources()
         self.ui.click_text("Select all")
         self.ui.click_text("Delete selected")
+        # Bulk deletion is destructive and now requires an explicit confirmation.
+        self.ui.click('button[aria-label="Confirm delete selected sources"]')
         self.ui.wait(lambda: not self.source_rows() and "Loaded" not in self.ui.text(), label="selected sources deleted")
         self.restart(name)
         self.sources()

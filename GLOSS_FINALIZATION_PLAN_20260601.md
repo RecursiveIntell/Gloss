@@ -1,7 +1,10 @@
 # Gloss Finalization Plan — 2026-06-01
 
+**⚠️ HISTORICAL SNAPSHOT — NOT CURRENT**  
+This plan documents the state as of 2026-06-01 on branch `recovery/audit-20260529`. It is **not** the current candidate. The current candidate is branch `overhaul/gloss-ux-and-root-causes-20261212` at HEAD `08dec3dfafc2dbaf232643e9e477cb051dcecbb7` with exact-head CI success (GitHub Actions run 49418939917). This plan's "finalized" framing and its claim of 12/14 items verified with two remaining are **historical**; several items it marks checked (e.g., live desktop smoke, performance certification) were deferred, and working-tree changes were not committed. Do not use this plan as current authority. Use `docs/CURRENT_FEATURE_MATRIX.md` and the exact-head CI result for current truth.
+
 **Date:** 2026-06-01
-**Active run:** `GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526` (continuation)
+**Active run (historical):** `GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526` (continuation)
 **Branch:** `recovery/audit-20260529`
 **Author:** Hermes agent hostile-audit pass
 **Status at plan creation:** 5/5 AGENTS.md gates PASS, 35/35 release candidate gates PASS, 147/147 tests PASS, build/clippy/fmt clean, 105 MB audit debris removed, 1 known usearch FFI SIGSEGV isolated with `#[ignore]`

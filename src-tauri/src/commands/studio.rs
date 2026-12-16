@@ -362,7 +362,7 @@ pub async fn generate_studio_output(
         "fallback_receipt": fallback_receipt,
     }))?;
     let source_ids_json = serde_json::to_string(&artifact.source_scope.effective_source_ids)?;
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = crate::time_compat::now_rfc3339();
 
     let output = StudioOutput {
         id: artifact.receipt_id.clone(),
@@ -556,7 +556,7 @@ fn handle_studio_generation_failure(
                 ),
                 elapsed_ms: failure.elapsed_ms,
                 detail: failure.message,
-                recorded_utc: chrono::Utc::now().to_rfc3339(),
+                recorded_utc: crate::time_compat::now_rfc3339(),
             });
             Ok((None, deterministic_prompt.to_string()))
         }
@@ -593,8 +593,7 @@ pub async fn export_studio_output(
         let export_path = export_dir.join(&filename);
         let payload = studio_export_payload(&output, raw_content)?;
         std::fs::write(&export_path, payload.as_bytes())?;
-        let bytes_written = std::fs::metadata(&export_path)?.len();
-        let digest = sha256_hex(payload.as_bytes());
+        let (bytes_written, digest) = studio_export_metrics(payload.as_bytes());
         let relative_path = Path::new("exports")
             .join("studio")
             .join(filename)
@@ -612,7 +611,7 @@ pub async fn export_studio_output(
             file_path_redacted: redact_path(&export_path),
             bytes_written,
             sha256: digest,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         })
     })
 }
@@ -668,17 +667,32 @@ fn sanitize_export_component(value: &str) -> String {
 
 fn studio_export_payload(output: &StudioOutput, raw_content: &str) -> Result<String, GlossError> {
     let artifact: serde_json::Value = serde_json::from_str(raw_content)?;
+    let presented_representation = if output.prose_content.is_some() {
+        "model_refined_prose"
+    } else {
+        "deterministic_artifact"
+    };
     serde_json::to_string_pretty(&json!({
-        "schema": "StudioExportPackageV1",
+        "schema": "StudioExportPackageV2",
         "output_id": output.id,
         "output_type": output.output_type,
         "title": output.title,
         "prompt_used": output.prompt_used,
         "source_ids": output.source_ids,
         "created_at": output.created_at,
-        "artifact": artifact,
+        "representations": {
+            "deterministic_artifact": artifact,
+            "model_refined_prose": output.prose_content,
+        },
+        "presentation": {
+            "selected_representation": presented_representation,
+        },
     }))
     .map_err(GlossError::from)
+}
+
+fn studio_export_metrics(bytes: &[u8]) -> (u64, String) {
+    (bytes.len() as u64, sha256_hex(bytes))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -973,7 +987,7 @@ async fn run_studio_llm(
             model,
             elapsed_ms: start.elapsed().as_millis(),
             provider_cancelled: false,
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         },
     ))
 }
@@ -1589,18 +1603,81 @@ mod tests {
     }
 
     #[test]
-    fn studio_export_payload_wraps_artifact_with_manifest_fields() {
-        let output = output_for_export();
-        let payload =
-            studio_export_payload(&output, output.raw_content.as_deref().unwrap()).unwrap();
+    fn studio_export_payload_preserves_displayed_prose_and_receipt_covers_exact_bytes() {
+        let mut output = output_for_export();
+        output.prose_content = Some("Refined prose shown in the Studio UI.".to_string());
+        let raw_content = output.raw_content.as_deref().unwrap();
+        let payload = studio_export_payload(&output, raw_content).unwrap();
         let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
-        assert_eq!(value["schema"], "StudioExportPackageV1");
+
+        assert_eq!(value["schema"], "StudioExportPackageV2");
         assert_eq!(value["output_id"], output.id);
-        assert_eq!(value["artifact"]["schema"], "StudioArtifactV1");
         assert_eq!(
-            value["artifact"]["validation"]["all_items_source_cited"],
+            value["representations"]["deterministic_artifact"]["schema"],
+            "StudioArtifactV1"
+        );
+        assert_eq!(
+            value["representations"]["deterministic_artifact"]["validation"]
+                ["all_items_source_cited"],
             true
         );
+        assert_eq!(
+            value["representations"]["model_refined_prose"],
+            "Refined prose shown in the Studio UI."
+        );
+        assert_eq!(
+            value["presentation"]["selected_representation"],
+            "model_refined_prose"
+        );
+        let (bytes_written, digest) = studio_export_metrics(payload.as_bytes());
+        assert_eq!(bytes_written, payload.len() as u64);
+        assert_eq!(digest, sha256_hex(payload.as_bytes()));
+
+        output.prose_content = None;
+        let deterministic_payload =
+            studio_export_payload(&output, output.raw_content.as_deref().unwrap()).unwrap();
+        let deterministic: serde_json::Value =
+            serde_json::from_str(&deterministic_payload).unwrap();
+        assert_eq!(
+            deterministic["representations"]["deterministic_artifact"]["schema"],
+            "StudioArtifactV1"
+        );
+        assert!(deterministic["representations"]["model_refined_prose"].is_null());
+        assert_eq!(
+            deterministic["presentation"]["selected_representation"],
+            "deterministic_artifact"
+        );
+    }
+
+    #[test]
+    fn studio_export_negative_witness_rejects_legacy_artifact_only_package() {
+        let mut output = output_for_export();
+        output.prose_content = Some("Refined prose shown in the Studio UI.".to_string());
+        let artifact: serde_json::Value =
+            serde_json::from_str(output.raw_content.as_deref().unwrap()).unwrap();
+        // This is the exact legacy V1 shape: parsed deterministic artifact only.
+        let legacy_payload = serde_json::to_string_pretty(&json!({
+            "schema": "StudioExportPackageV1",
+            "output_id": output.id,
+            "output_type": output.output_type,
+            "title": output.title,
+            "prompt_used": output.prompt_used,
+            "source_ids": output.source_ids,
+            "created_at": output.created_at,
+            "artifact": artifact,
+        }))
+        .unwrap();
+        let legacy: serde_json::Value = serde_json::from_str(&legacy_payload).unwrap();
+        assert!(legacy["artifact"].is_object());
+        assert!(legacy["prose_content"].is_null());
+        assert!(legacy["representations"]["model_refined_prose"].is_null());
+        assert_ne!(
+            legacy["presentation"]["selected_representation"],
+            "model_refined_prose"
+        );
+        let (bytes_written, digest) = studio_export_metrics(legacy_payload.as_bytes());
+        assert_eq!(bytes_written, legacy_payload.len() as u64);
+        assert_eq!(digest, sha256_hex(legacy_payload.as_bytes()));
     }
 
     #[test]

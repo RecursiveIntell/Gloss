@@ -22,6 +22,29 @@ const MAX_LEGACY_OFFICE_BYTES: u64 = 32 * 1024 * 1024;
 const LEGACY_OFFICE_TIMEOUT_MS: u64 = 20_000;
 const MAX_DOCUMENT_TEXT_CHARS: usize = 1_000_000;
 
+fn resolve_source_path_with(
+    source: &Source,
+    sources_dir: &Path,
+    file_path: &str,
+    resolve: impl FnOnce(&Path, &str) -> Result<std::path::PathBuf, String>,
+) -> Result<std::path::PathBuf, GlossError> {
+    resolve(sources_dir, file_path)
+        .map_err(|_| extraction_error(source, "Cannot verify source path safety"))
+}
+
+fn resolve_source_path(
+    source: &Source,
+    sources_dir: &Path,
+    file_path: &str,
+) -> Result<std::path::PathBuf, GlossError> {
+    resolve_source_path_with(
+        source,
+        sources_dir,
+        file_path,
+        crate::redaction::safe_join_under,
+    )
+}
+
 pub struct ExtractedText {
     pub text: String,
     pub metadata: Option<serde_json::Value>,
@@ -64,46 +87,12 @@ pub fn extract_text_with_metadata(
         "text" | "markdown" | "code" => {
             // Read from file (code files are treated as UTF-8 text)
             let text = if let Some(ref file_path) = source.file_path {
-                let full_path = notebook_dir.join("sources").join(file_path);
-                // Prevent path traversal: canonicalize and verify the path stays
-                // within the notebook sources directory.
                 let sources_dir = notebook_dir.join("sources");
-                match full_path.canonicalize() {
-                    Ok(canonical) => {
-                        let canonical_root = match sources_dir.canonicalize() {
-                            Ok(root) => root,
-                            Err(e) => {
-                                tracing::warn!(
-                                    "Cannot canonicalize sources dir {:?}: {} — rejecting path as unsafe",
-                                    sources_dir, e
-                                );
-                                return Err(GlossError::Ingestion {
-                                    source_id: source.id.clone(),
-                                    message: "Cannot verify source path safety (sources dir not canonicalizable)".into(),
-                                });
-                            }
-                        };
-                        if !canonical.starts_with(&canonical_root) {
-                            return Err(GlossError::Ingestion {
-                                source_id: source.id.clone(),
-                                message: "Path traversal detected in source file_path".into(),
-                            });
-                        }
-                        std::fs::read_to_string(&canonical).map_err(|e| GlossError::Ingestion {
-                            source_id: source.id.clone(),
-                            message: format!("Failed to read file: {}", e),
-                        })
-                    }
-                    Err(e) => {
-                        std::fs::read_to_string(&full_path).map_err(|e2| GlossError::Ingestion {
-                            source_id: source.id.clone(),
-                            message: format!(
-                                "Failed to read file (canonicalize: {}, read: {})",
-                                e, e2
-                            ),
-                        })
-                    }
-                }
+                let full_path = resolve_source_path(source, &sources_dir, file_path)?;
+                std::fs::read_to_string(&full_path).map_err(|e| GlossError::Ingestion {
+                    source_id: source.id.clone(),
+                    message: format!("Failed to read file: {}", e),
+                })
             } else if let Some(ref content) = source.content_text {
                 Ok(content.clone())
             } else {
@@ -161,39 +150,8 @@ fn extract_document_text(
         .file_path
         .as_ref()
         .ok_or_else(|| extraction_error(source, "document source has no file_path"))?;
-    let untrusted_full_path = notebook_dir.join("sources").join(file_path);
-    // Prevent path traversal: canonicalize and verify the path stays
-    // within the notebook sources directory.
     let sources_dir = notebook_dir.join("sources");
-    let full_path = match untrusted_full_path.canonicalize() {
-        Ok(canonical) => {
-            let canonical_root = match sources_dir.canonicalize() {
-                Ok(root) => root,
-                Err(e) => {
-                    tracing::warn!(
-                        "Cannot canonicalize sources dir {:?}: {} — rejecting path as unsafe",
-                        sources_dir,
-                        e
-                    );
-                    return Err(extraction_error(
-                        source,
-                        "Cannot verify source path safety (sources dir not canonicalizable)",
-                    ));
-                }
-            };
-            if !canonical.starts_with(&canonical_root) {
-                return Err(extraction_error(
-                    source,
-                    "Path traversal detected in source file_path",
-                ));
-            }
-            canonical
-        }
-        Err(e) => {
-            tracing::debug!("Cannot canonicalize source path: {e}; attempting direct read");
-            untrusted_full_path
-        }
-    };
+    let full_path = resolve_source_path(source, &sources_dir, file_path)?;
     let format = source_document_format(source).ok_or_else(|| {
         extraction_error(
             source,
@@ -321,7 +279,7 @@ fn extract_xlsx(source: &Source, path: &Path) -> Result<String, GlossError> {
     require_entry(&mut archive, source, "[Content_Types].xml")?;
     let shared_strings = if archive
         .file_names()
-        .any(|name| name == "xl/sharedStrings.xml")
+        .any(|name| matches!(name, Ok(name) if name == "xl/sharedStrings.xml"))
     {
         let xml = read_zip_text_entry(&mut archive, source, "xl/sharedStrings.xml")?;
         xml_text_groups(source, &xml, &["t"], &["rPh"], &["si"], true)?
@@ -700,7 +658,13 @@ fn open_document_archive(source: &Source, path: &Path) -> Result<ZipArchive<File
         ));
     }
     for name in archive.file_names() {
-        if !is_safe_zip_entry_name(name) {
+        let name = name.map_err(|e| {
+            extraction_error(
+                source,
+                &format!("document archive contains unreadable entry name: {e}"),
+            )
+        })?;
+        if !is_safe_zip_entry_name(&name) {
             return Err(extraction_error(
                 source,
                 &format!("document archive contains unsafe entry name: {name}"),
@@ -1292,6 +1256,62 @@ esac
             updated_at: String::new(),
             processing_state: None,
         }
+    }
+
+    #[test]
+    fn source_paths_reject_traversal_and_symlinks_but_read_in_root_text() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempdir().unwrap();
+        let sources = root.path().join("sources");
+        fs::create_dir(&sources).unwrap();
+        fs::write(root.path().join("secret.txt"), "outside secret").unwrap();
+        fs::write(sources.join("inside.txt"), "legitimate source").unwrap();
+        symlink(root.path().join("secret.txt"), sources.join("linked.txt")).unwrap();
+
+        let mut source = source_for("../secret.txt", "txt");
+        source.source_type = "text".into();
+        source.file_path = Some("../secret.txt".into());
+        assert!(matches!(
+            extract_text_with_metadata(&source, root.path()),
+            Err(GlossError::Ingestion { .. })
+        ));
+
+        source.file_path = Some("linked.txt".into());
+        assert!(matches!(
+            extract_text_with_metadata(&source, root.path()),
+            Err(GlossError::Ingestion { .. })
+        ));
+
+        source.file_path = Some("inside.txt".into());
+        assert_eq!(
+            extract_text_with_metadata(&source, root.path())
+                .unwrap()
+                .text,
+            "legitimate source"
+        );
+    }
+
+    #[test]
+    fn canonicalization_failure_is_typed_and_never_produces_a_readable_path() {
+        let root = tempdir().unwrap();
+        let source = source_for("possibly-raced.txt", "txt");
+        let resolved = resolve_source_path_with(
+            &source,
+            &root.path().join("sources"),
+            "possibly-raced.txt",
+            |_, _| Err("simulated canonicalization failure with sensitive details".into()),
+        );
+        let mut read_called = false;
+        if let Ok(path) = &resolved {
+            read_called = true;
+            let _ = std::fs::read_to_string(path);
+        }
+        assert!(matches!(resolved, Err(GlossError::Ingestion { .. })));
+        assert!(
+            !read_called,
+            "failed resolution must not reach file reading"
+        );
     }
 
     #[test]

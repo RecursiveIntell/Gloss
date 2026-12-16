@@ -590,7 +590,13 @@ mod tests {
             target_key,
             stack_ids::ContentDigest::compute(b"test-method"),
             stack_ids::ContentDigest::compute(b"test-effect"),
-            Some(chrono::Utc::now() + chrono::Duration::minutes(5)),
+            Some(
+                crate::time_compat::checked_add(
+                    crate::time_compat::now(),
+                    crate::time_compat::SignedDuration::from_mins(5),
+                )
+                .expect("now + 5 min is in range"),
+            ),
             uuid::Uuid::new_v4().to_string(),
         )
     }

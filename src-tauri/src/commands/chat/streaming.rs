@@ -168,7 +168,7 @@ pub(crate) async fn stream_chat_response<R: tauri::Runtime>(
         system_prompt_text: Some(system_prompt.clone()),
         user_turn_digest,
         source_passage_count: source_context.len(),
-        recorded_at: chrono::Utc::now().to_rfc3339(),
+        recorded_at: crate::time_compat::now_rfc3339(),
     };
     let prompt_budget_receipt = PromptBudgetReceiptV1 {
         model_context_window: num_ctx,
@@ -796,7 +796,7 @@ pub(crate) async fn stream_chat_response<R: tauri::Runtime>(
         chunks_seen,
         prompt_receipt_id: prompt_receipt.receipt_id.clone(),
         decoding_settings_receipt_id: decoding_settings_receipt.receipt_id.clone(),
-        recorded_at: chrono::Utc::now().to_rfc3339(),
+        recorded_at: crate::time_compat::now_rfc3339(),
     };
 
     Ok(ChatStreamResult {

@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 const SECRET_KEY_FILENAME: &str = "secret-store.key";
 const SECRET_DATA_FILENAME: &str = "secret-store.enc";
 
+// Security boundary: this store encrypts secrets at rest and restricts files to
+// the current OS user, but its key is colocated with its ciphertext. It is not
+// OS-keyring-backed; copying the complete `secrets` directory copies both.
+
 #[derive(Debug, Clone)]
 pub struct SecretStore {
     dir: PathBuf,
@@ -194,33 +198,7 @@ fn set_owner_only_dir_permissions(path: &Path) -> Result<(), GlossError> {
 
 #[cfg(not(unix))]
 fn set_owner_only_dir_permissions(path: &Path) -> Result<(), GlossError> {
-    let path_str = match path.to_str() {
-        Some(s) => s,
-        None => return Ok(()),
-    };
-    // Remove inherited permissions and grant current user only
-    let username = std::env::var("USERNAME").unwrap_or_else(|_| "*S-1-1-0".to_string());
-    let output = std::process::Command::new("icacls")
-        .arg(path_str)
-        .arg("/inheritance:r")
-        .arg(format!("/grant:r:{}:(R)", username))
-        .output();
-    match output {
-        Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => {
-            tracing::warn!(
-                "Failed to set restrictive permissions on {:?}: icacls exit {:?}, stderr: {}",
-                path,
-                out.status,
-                String::from_utf8_lossy(&out.stderr)
-            );
-            Ok(())
-        }
-        Err(e) => {
-            tracing::warn!("Failed to run icacls on {:?}: {}", path, e);
-            Ok(())
-        }
-    }
+    set_windows_owner_acl(path, true)
 }
 
 #[cfg(unix)]
@@ -232,8 +210,80 @@ fn set_owner_only_permissions(path: &Path) -> Result<(), GlossError> {
 }
 
 #[cfg(not(unix))]
-fn set_owner_only_permissions(_path: &Path) -> Result<(), GlossError> {
+fn set_owner_only_permissions(path: &Path) -> Result<(), GlossError> {
+    set_windows_owner_acl(path, false)
+}
+
+#[cfg(not(unix))]
+fn set_windows_owner_acl(path: &Path, is_directory: bool) -> Result<(), GlossError> {
+    let plan = windows_acl_plan(
+        path,
+        &std::env::var("USERNAME").unwrap_or_default(),
+        is_directory,
+    )?;
+    for args in plan {
+        let output = std::process::Command::new("icacls")
+            .args(&args)
+            .output()
+            .map_err(|error| windows_acl_failure(&format!("could not start icacls: {error}")))?;
+        if !output.status.success() {
+            return windows_acl_result(
+                false,
+                &format!(
+                    "icacls exited with {:?}: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                ),
+            );
+        }
+    }
     Ok(())
+}
+
+/// Construct the exact owner-only ACL commands independently of the host OS.
+/// Directory grants propagate Modify to its children; files get Modify directly.
+#[cfg(any(not(unix), test))]
+fn windows_acl_plan(
+    path: &Path,
+    username: &str,
+    is_directory: bool,
+) -> Result<Vec<Vec<std::ffi::OsString>>, GlossError> {
+    if username.trim().is_empty()
+        || username
+            .chars()
+            .any(|character| matches!(character, '\r' | '\n'))
+    {
+        return Err(windows_acl_failure(
+            "current Windows username is unavailable",
+        ));
+    }
+    let path = path
+        .to_str()
+        .ok_or_else(|| windows_acl_failure("secret path is not representable for icacls"))?;
+    let grant = if is_directory {
+        format!("{username}:(OI)(CI)M")
+    } else {
+        format!("{username}:(M)")
+    };
+    Ok(vec![
+        vec![path.into(), "/inheritance:r".into()],
+        vec![path.into(), "/grant:r".into(), grant.into()],
+    ])
+}
+
+/// ACL command failures must abort secret-store construction or access.
+#[cfg(any(not(unix), test))]
+fn windows_acl_failure(detail: &str) -> GlossError {
+    GlossError::Config(format!("Secret-store ACL enforcement failed: {detail}"))
+}
+
+#[cfg(any(not(unix), test))]
+fn windows_acl_result(success: bool, detail: &str) -> Result<(), GlossError> {
+    if success {
+        Ok(())
+    } else {
+        Err(windows_acl_failure(detail))
+    }
 }
 
 fn write_owner_only_file(path: &Path, bytes: &[u8]) -> Result<PendingSecretFile, GlossError> {
@@ -508,5 +558,85 @@ mod tests {
             std::fs::metadata(&data_path).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn secret_store_round_trip_and_owner_permissions_are_enforced() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let temp = tempdir().unwrap();
+        let store = SecretStore::new(temp.path()).unwrap();
+        store.set("provider-key", Some("synthetic-secret")).unwrap();
+        assert_eq!(
+            store.get("provider-key").unwrap().as_deref(),
+            Some("synthetic-secret")
+        );
+
+        let secret_dir = temp.path().join("secrets");
+        let key_path = secret_dir.join(SECRET_KEY_FILENAME);
+        let data_path = secret_dir.join(SECRET_DATA_FILENAME);
+        let directory = fs::metadata(&secret_dir).unwrap();
+        let key = fs::metadata(key_path).unwrap();
+        let data = fs::metadata(data_path).unwrap();
+        assert_eq!(directory.permissions().mode() & 0o777, 0o700);
+        assert_eq!(key.permissions().mode() & 0o777, 0o600);
+        assert_eq!(data.permissions().mode() & 0o777, 0o600);
+        assert_eq!(key.uid(), directory.uid());
+        assert_eq!(data.uid(), directory.uid());
+    }
+
+    #[test]
+    fn acl_decision_grants_owner_modify_and_refuses_inherited_or_failed_acl() {
+        use super::{windows_acl_plan, windows_acl_result};
+        use std::ffi::OsString;
+        use std::path::Path;
+
+        let directory_plan = windows_acl_plan(Path::new("C:\\secrets"), "test-user", true).unwrap();
+        assert_eq!(
+            directory_plan[0],
+            [
+                OsString::from("C:\\secrets"),
+                OsString::from("/inheritance:r")
+            ]
+        );
+        assert_eq!(directory_plan[1][2], OsString::from("test-user:(OI)(CI)M"));
+        let file_plan = windows_acl_plan(
+            Path::new("C:\\secrets\\secret-store.enc"),
+            "test-user",
+            false,
+        )
+        .unwrap();
+        assert_eq!(file_plan[1][2], OsString::from("test-user:(M)"));
+        assert!(windows_acl_plan(Path::new("C:\\secrets"), "", true).is_err());
+        assert!(
+            matches!(windows_acl_result(false, "simulated icacls denial"), Err(crate::error::GlossError::Config(message)) if message.contains("ACL enforcement failed"))
+        );
+        assert!(windows_acl_result(true, "unused").is_ok());
+    }
+
+    /// Windows-host integration witness: runs real icacls and verifies the owner
+    /// can still create/read/write under the restricted directory.
+    #[cfg(windows)]
+    #[test]
+    fn windows_owner_acl_allows_owner_file_access() {
+        use super::{set_owner_only_dir_permissions, set_owner_only_permissions};
+        use std::io::{Read, Write};
+        use tempfile::tempdir;
+
+        let temp = tempdir().unwrap();
+        set_owner_only_dir_permissions(temp.path()).unwrap();
+        let path = temp.path().join("secret-store.enc");
+        fs::write(&path, b"secret").unwrap();
+        set_owner_only_permissions(&path).unwrap();
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"-updated").unwrap();
+        drop(file);
+        let mut contents = Vec::new();
+        fs::File::open(path)
+            .unwrap()
+            .read_to_end(&mut contents)
+            .unwrap();
+        assert_eq!(contents, b"secret-updated");
     }
 }

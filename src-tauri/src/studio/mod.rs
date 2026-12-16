@@ -44,9 +44,13 @@ impl StudioOutputKind {
             "briefing" | "briefing_doc" | "briefing_document" => Ok(Self::BriefingDoc),
             "study" | "study_guide" => Ok(Self::StudyGuide),
             "custom" | "custom_report" => Ok(Self::CustomReport),
-            "slides" | "slide_deck" | "slidedeck" => Ok(Self::SlideDeck),
-            "infographic" => Ok(Self::Infographic),
-            "audio" | "audio_overview" => Ok(Self::AudioOverview),
+            "slides" | "slide_deck" | "slidedeck" | "infographic" | "audio" | "audio_overview" => {
+                Err(GlossError::Studio {
+                    output_type: value.trim().to_ascii_lowercase(),
+                    message: "this Studio output kind has no end-to-end renderer or export path"
+                        .to_string(),
+                })
+            }
             other => Err(GlossError::Studio {
                 output_type: other.to_string(),
                 message: "unsupported Studio output type".to_string(),
@@ -708,6 +712,41 @@ mod tests {
             metadata: None,
             embedding_id: None,
             embedding_model: None,
+        }
+    }
+
+    #[test]
+    fn unsupported_media_kinds_are_refused_at_the_command_parse_boundary() {
+        for kind in [
+            "slide_deck",
+            "slides",
+            "infographic",
+            "audio_overview",
+            "audio",
+        ] {
+            let error = StudioOutputKind::parse(kind)
+                .expect_err("media output without an end-to-end renderer must be refused");
+            assert!(
+                error.to_string().contains("no end-to-end renderer"),
+                "{kind}: {error}"
+            );
+        }
+        for kind in [
+            "report",
+            "summary",
+            "outline",
+            "faq",
+            "flashcards",
+            "quiz",
+            "mind_map",
+            "timeline",
+            "compare_table",
+            "action_plan",
+        ] {
+            assert!(
+                StudioOutputKind::parse(kind).is_ok(),
+                "supported kind refused: {kind}"
+            );
         }
     }
 

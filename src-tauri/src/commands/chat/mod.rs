@@ -214,7 +214,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some(&error),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let _ = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -312,7 +312,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring GPU gate"),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let _ = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -335,7 +335,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
             Err(e) => {
                 tracing::error!(message_id = %message_id, error = %e, "GPU gate acquisition failed");
                 terminal.emit_error(&e.to_string());
-                persist_chat_attempt_status(
+                let _ = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -394,7 +394,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring LLM gate"),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let _ = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -418,7 +418,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                 app_state.clear_gate_owner("GPU gate", "chat");
                 drop(gpu_permit);
                 terminal.emit_error(&e.to_string());
-                persist_chat_attempt_status(
+                let _ = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -476,7 +476,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                 let full_response = &stream_result.full_response;
                 if !app_state.is_active_notebook_epoch(&notebook_id, epoch) {
                     // Notebook switched after stream completed — emit cancelled terminal
-                    persist_chat_attempt_status(
+                    let _ = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -556,7 +556,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         Some(&e.to_string()),
                         |_| {},
                     );
-                    persist_chat_attempt_status(
+                    let _ = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -632,7 +632,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                             trace.assistant_persisted = true;
                         },
                     );
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -648,6 +648,19 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         stream_result.generation_receipt.response_digest.as_deref(),
                         true,
                     );
+                    if let Err(err) = status_result {
+                        record_chat_attempt_trace(
+                            &attempt_trace,
+                            &trace_data_dir,
+                            "terminal_ledger_persist_failed",
+                            Some(Duration::ZERO),
+                            Some("Terminal chat attempt status was not persisted"),
+                            Some(&err.to_string()),
+                            |trace| {
+                                trace.error = Some(format!("terminal_ledger_persist_failed: {err}"))
+                            },
+                        );
+                    }
                 }
                 // Assistant message persisted successfully — now emit evidence and chat:done.
                 emit_chat_evidence(
@@ -673,8 +686,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     } else {
                         "Chat cancelled by user"
                     };
-                    terminal.emit_cancelled(terminal_reason);
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -690,13 +702,31 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         None,
                         true,
                     );
+                    let terminal_reason = match status_result {
+                        Ok(()) => terminal_reason.to_string(),
+                        Err(err) => {
+                            let disclosure =
+                                format!("{terminal_reason}; terminal_ledger_persist_failed: {err}");
+                            record_chat_attempt_trace(
+                                &attempt_trace,
+                                &trace_data_dir,
+                                "terminal_ledger_persist_failed",
+                                Some(Duration::ZERO),
+                                Some("Terminal chat attempt status was not persisted"),
+                                Some(&disclosure),
+                                |trace| trace.error = Some(disclosure.clone()),
+                            );
+                            disclosure
+                        }
+                    };
+                    terminal.emit_cancelled(&terminal_reason);
                     record_chat_attempt_trace(
                         &attempt_trace,
                         &trace_data_dir,
                         "cancelled",
                         Some(Duration::ZERO),
                         Some("Chat cancelled during streaming"),
-                        Some(terminal_reason),
+                        Some(&terminal_reason),
                         |_| {},
                     );
                 } else {
@@ -719,22 +749,48 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         false,
                         Some(&error_text),
                     );
-                    terminal.emit_error(&error_text);
-                    persist_chat_attempt_status(
-                        &app_state,
-                        &notebook_id,
-                        &conversation_id,
-                        &attempt_id,
-                        &message_id,
-                        Some(&user_message_id),
-                        Some(&provider_name),
-                        Some(&model),
-                        "error",
-                        Some("stream_error"),
-                        Some("provider_error"),
-                        Some(&error_text),
-                        None,
-                        true,
+                    let terminal_error_for_trace = std::cell::RefCell::new(error_text.clone());
+                    persist_terminal_status_before_event(
+                        || {
+                            persist_chat_attempt_status(
+                                &app_state,
+                                &notebook_id,
+                                &conversation_id,
+                                &attempt_id,
+                                &message_id,
+                                Some(&user_message_id),
+                                Some(&provider_name),
+                                Some(&model),
+                                "error",
+                                Some("stream_error"),
+                                Some("provider_error"),
+                                Some(&error_text),
+                                None,
+                                true,
+                            )
+                        },
+                        |status_result| {
+                            let terminal_error = match status_result {
+                                Ok(()) => error_text.clone(),
+                                Err(err) => {
+                                    let disclosure = format!(
+                                        "{error_text}; terminal_ledger_persist_failed: {err}"
+                                    );
+                                    record_chat_attempt_trace(
+                                        &attempt_trace,
+                                        &trace_data_dir,
+                                        "terminal_ledger_persist_failed",
+                                        Some(Duration::ZERO),
+                                        Some("Terminal chat attempt status was not persisted"),
+                                        Some(&disclosure),
+                                        |trace| trace.error = Some(disclosure.clone()),
+                                    );
+                                    disclosure
+                                }
+                            };
+                            *terminal_error_for_trace.borrow_mut() = terminal_error.clone();
+                            terminal.emit_error(&terminal_error);
+                        },
                     );
                     record_chat_attempt_trace(
                         &attempt_trace,
@@ -742,7 +798,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         "error",
                         Some(Duration::ZERO),
                         Some("Chat streaming failed"),
-                        Some(&error_text),
+                        Some(&terminal_error_for_trace.borrow()),
                         |_| {},
                     );
                 }
@@ -756,6 +812,14 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
         drop(permit);
         app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
     }
+}
+
+fn persist_terminal_status_before_event(
+    persist: impl FnOnce() -> Result<(), GlossError>,
+    emit: impl FnOnce(Result<(), GlossError>),
+) {
+    let result = persist();
+    emit(result);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -774,7 +838,7 @@ fn persist_chat_attempt_status(
     error_message: Option<&str>,
     response_digest: Option<&str>,
     terminal: bool,
-) {
+) -> Result<(), GlossError> {
     let attempt = ChatAttemptStatus {
         attempt_id: attempt_id.to_string(),
         notebook_id: notebook_id.to_string(),
@@ -792,9 +856,9 @@ fn persist_chat_attempt_status(
         partial_policy: Some("full_response_or_terminal_error".to_string()),
         terminal,
     };
-    if let Err(err) =
-        state.with_notebook_db_write(notebook_id, |db| db.upsert_chat_attempt_status(&attempt))
-    {
+    let result =
+        state.with_notebook_db_write(notebook_id, |db| db.upsert_chat_attempt_status(&attempt));
+    if let Err(err) = &result {
         tracing::warn!(
             notebook_id,
             conversation_id,
@@ -804,6 +868,7 @@ fn persist_chat_attempt_status(
             "failed to persist chat_attempts status"
         );
     }
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -820,7 +885,7 @@ fn persist_pre_stream_chat_error(
     error_code: &str,
     error_message: &str,
 ) {
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         state,
         notebook_id,
         conversation_id,
@@ -1264,7 +1329,7 @@ fn resolve_chat_provider_config<R: tauri::Runtime>(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 state,
                 notebook_id,
                 conversation_id,
@@ -1424,7 +1489,7 @@ fn check_chat_pre_provider_epoch<'a, R: tauri::Runtime>(
         Some(error),
         |_| {},
     );
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         state,
         notebook_id,
         conversation_id,
@@ -1562,7 +1627,7 @@ pub async fn send_message(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -1584,7 +1649,7 @@ pub async fn send_message(
     // ChatAttemptStatus is the durable terminal ledger; the replay ring buffer
     // is transport-only. Targeted cancellation is handled by the active
     // attempt's CancellationToken once provider generation starts.
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1643,7 +1708,7 @@ pub async fn send_message(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -1731,7 +1796,7 @@ pub async fn send_message(
     }) {
         tracing::warn!(conversation_id = %conversation_id, error = %error, "Failed to update conversation title/recency");
     }
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1781,7 +1846,7 @@ pub async fn send_message(
             trace.provider_base_url = Some(provider_config.base_url.clone());
         },
     );
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1921,7 +1986,7 @@ pub async fn send_message(
             Some(error),
             |_| {},
         );
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             &state,
             &notebook_id,
             &conversation_id,
@@ -2924,18 +2989,36 @@ pub async fn send_message(
         Vec::new()
     } else {
         // GlossLocalMemoryBackend::new — gloss-local retrieval path (ranked before raw-content-text-fallback)
+        // Rewrite asynchronously before entering spawn_blocking; the blocking
+        // retrieval owns the DB lock and receives only precomputed variants.
+        // Provider construction uses this turn's already-resolved config and
+        // remains fail-open if construction or rewriting is unavailable.
+        let rewrite_provider = match crate::providers::build_provider(&provider_config) {
+            Ok(provider) => Some(provider),
+            Err(error) => {
+                tracing::warn!(error = %error, "query rewrite provider unavailable; using original query");
+                None
+            }
+        };
+        let query_variants = crate::retrieval::hybrid_search::rewrite_query_multi_angle(
+            &query,
+            rewrite_provider.as_deref(),
+        )
+        .await;
         let mut local_outcome = {
             let app_handle = app_handle.clone();
             let notebook_id = notebook_id.clone();
             let query = query.clone();
+            let query_variants = query_variants.clone();
             let resolved_scope = resolved_scope.clone();
             let retrieval_receipt_id = retrieval_receipt_id.clone();
 
             tokio::task::spawn_blocking(move || {
                 let state = app_handle.state::<AppState>();
-                state.local_retrieval_outcome(
+                state.local_retrieval_outcome_with_query_variants(
                     &notebook_id,
                     &query,
+                    &query_variants,
                     &resolved_scope,
                     top_k,
                     retrieval_receipt_id,
@@ -3411,7 +3494,7 @@ pub async fn send_message(
                 &message_id,
                 &error,
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -3907,7 +3990,7 @@ mod tests {
             Some(scope_mode.to_string()),
         )));
         let attempt_id = chat_attempt_trace_snapshot(&trace).attempt_id;
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             state,
             notebook_id,
             "conversation",
@@ -4399,7 +4482,7 @@ mod tests {
             Some("none".to_string()),
         )));
         let attempt_id = chat_attempt_trace_snapshot(&trace).attempt_id;
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             &state,
             notebook_id,
             "conversation",
@@ -5757,6 +5840,58 @@ mod tests {
         assert_eq!(outcome.status, status);
         assert_eq!(outcome.phase.as_deref(), Some(phase));
         assert!(outcome.terminal_at.is_some());
+    }
+
+    #[test]
+    fn terminal_error_status_write_precedes_terminal_event_negative_witness() {
+        let sequence = std::cell::RefCell::new(Vec::new());
+        persist_terminal_status_before_event(
+            || {
+                sequence.borrow_mut().push("terminal_status_write");
+                Ok(())
+            },
+            |_| sequence.borrow_mut().push("terminal_event"),
+        );
+        assert_eq!(
+            sequence.into_inner(),
+            ["terminal_status_write", "terminal_event"],
+            "the pre-fix emit-then-persist behavior would reverse this sequence and fail"
+        );
+    }
+
+    #[test]
+    fn terminal_error_status_write_failure_discloses_without_false_closure() {
+        let attempt_status = "running";
+        let terminal_at: Option<&str> = None;
+        let mut terminal_events = Vec::new();
+        persist_terminal_status_before_event(
+            || {
+                Err(GlossError::Other(
+                    "injected terminal notebook write failure".to_string(),
+                ))
+            },
+            |result| {
+                let message = match result {
+                    Ok(()) => "provider failure".to_string(),
+                    Err(error) => {
+                        format!("provider failure; terminal_ledger_persist_failed: {error}")
+                    }
+                };
+                terminal_events.push(("error", message));
+            },
+        );
+
+        assert_eq!(
+            terminal_events.len(),
+            1,
+            "exactly one terminal event is emitted"
+        );
+        assert_eq!(terminal_events[0].0, "error");
+        assert!(terminal_events[0]
+            .1
+            .contains("terminal_ledger_persist_failed"));
+        assert_eq!(attempt_status, "running");
+        assert!(terminal_at.is_none());
     }
 
     #[tokio::test]

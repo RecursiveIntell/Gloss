@@ -69,7 +69,7 @@ def main() -> int:
         "export_studio_output",
         "StudioExportReceipt",
         "StudioExportReceiptV1",
-        "StudioExportPackageV1",
+        "StudioExportPackageV2",
         "build_snippets",
         "generate_artifact",
         "StudioOutputView",

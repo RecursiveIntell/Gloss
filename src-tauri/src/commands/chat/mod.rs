@@ -6048,19 +6048,69 @@ mod tests {
         state
             .with_notebook_db_write(notebook_id, |db| db.create_conversation(conversation_id))
             .expect("test conversation");
-        // Make the durable terminal status write FAIL for real: any INSERT into
-        // chat_attempts for this attempt aborts.
+        // Seed a REAL non-terminal "running" ledger row BEFORE the failure
+        // trigger is installed. Without this reference row the "no false
+        // terminal closure" assertion below would be vacuous: the trigger
+        // blocks every terminal write, so no row would exist at all and
+        // `assert_ne!(status, Some("error"))` could never fail.
+        //
+        // NOTE: this must NOT be wrapped in with_notebook_db_write — the
+        // production persist_chat_attempt_status takes that same pool write
+        // lock, and nesting them deadlocks the pool.
+        persist_chat_attempt_status(
+            &state,
+            notebook_id,
+            conversation_id,
+            attempt_id,
+            message_id,
+            Some("user-ledger"),
+            Some("ollama"),
+            Some("scripted-model"),
+            "running",
+            Some("streaming"),
+            None,
+            None,
+            None,
+            false,
+        )
+        .expect("seed the running chat attempt ledger row");
+        let seeded_status: Option<String> = state
+            .with_notebook_db(notebook_id, |db| {
+                Ok(db
+                    .conn()
+                    .query_row(
+                        "SELECT status FROM chat_attempts WHERE attempt_id = ?1",
+                        [attempt_id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok())
+            })
+            .expect("seeded ledger row read");
+        assert_eq!(
+            seeded_status.as_deref(),
+            Some("running"),
+            "the seeded non-terminal ledger row must exist before the failure is injected"
+        );
+
+        // Make the durable terminal status write FAIL for real. The production
+        // write is `INSERT ... ON CONFLICT(attempt_id) DO UPDATE`, so with a
+        // seeded row it takes the UPDATE path. The trigger must therefore fire
+        // on BOTH INSERT and UPDATE, and it must target the terminal write
+        // specifically (a non-"running" status) rather than every write.
         state
             .with_notebook_db_write(notebook_id, |db| {
                 Ok(db.conn().execute_batch(
-                    "CREATE TRIGGER reject_terminal_ledger_write
+                    "CREATE TRIGGER reject_terminal_ledger_insert
                      BEFORE INSERT ON chat_attempts
-                     WHEN NEW.attempt_id = 'attempt-ledger'
+                     WHEN NEW.attempt_id = 'attempt-ledger' AND NEW.status <> 'running'
+                     BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;
+                     CREATE TRIGGER reject_terminal_ledger_update
+                     BEFORE UPDATE ON chat_attempts
+                     WHEN NEW.attempt_id = 'attempt-ledger' AND NEW.status <> 'running'
                      BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;",
                 )?)
             })
             .expect("install terminal ledger failure trigger");
-
         state.set_active_notebook(Some(notebook_id.to_string()), Some(11));
         let active_chat_attempt = state
             .register_active_chat_attempt(notebook_id, conversation_id, attempt_id, message_id)
@@ -6210,6 +6260,9 @@ mod tests {
         );
 
         // The durable attempt row must NOT be represented as a terminal closure.
+        // The row was seeded as "running" above, so this assertion has a real
+        // reference: it proves the failed terminal write did not overwrite the
+        // attempt with a terminal "error" closure.
         let ledger_status: Option<String> = gate_state
             .with_notebook_db(notebook_id, |db| {
                 Ok(db
@@ -6222,10 +6275,20 @@ mod tests {
                     .ok())
             })
             .expect("terminal chat attempt ledger read");
+        assert!(
+            ledger_status.is_some(),
+            "the seeded attempt row must still exist after the failed terminal write"
+        );
         assert_ne!(
             ledger_status.as_deref(),
             Some("error"),
             "a failed ledger write must not leave a terminal 'error' closure row"
+        );
+        assert_eq!(
+            ledger_status.as_deref(),
+            Some("running"),
+            "the attempt row must still carry its non-terminal status, proving the failed \
+             terminal write did not overwrite it with a terminal closure"
         );
 
         // The attempt trace must disclose the failure too.

@@ -52,23 +52,40 @@ def validate(root: Path, matrix_text: str | None = None) -> list[str]:
 
     rows: list[tuple[str, str, str]] = []
     in_table = False
-    for line in matrix_text.splitlines():
-        if not line.strip().startswith('|'):
+    for line_number, line in enumerate(matrix_text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped.startswith('|'):
+            continue
+        # A table row must open with exactly one pipe and close with exactly one.
+        # `|| Feature | ...` is malformed (it yields an empty leading cell) and must
+        # fail rather than be silently tolerated.
+        if stripped.startswith('||') or stripped.endswith('||'):
+            failures.append(
+                f'malformed matrix row at line {line_number}: row must start and end with a single pipe'
+            )
             continue
         cells = _table_cells(line)
-        while len(cells) > 3 and not cells[0]:
-            cells.pop(0)
-        if len(cells) < 3 or all(not cell for cell in cells):
+        if not cells or all(not cell for cell in cells):
             continue
         if cells[0].lower() == 'feature' and cells[1].lower() == 'status':
             in_table = True
             continue
-        if not in_table or set(cells[0]) <= {'-', ':'}:
+        if not in_table:
+            continue
+        # A separator row is `|---|---|---|`. An EMPTY Feature cell is NOT a
+        # separator: `set('') <= {'-', ':'}` is true, so the emptiness check
+        # must require a non-empty cell before treating it as a separator.
+        if cells[0] and set(cells[0]) <= {'-', ':'}:
             continue
         if len(cells) != 3:
-            failures.append(f'matrix row must have Feature, Status, and Runtime truth cells: {cells[0]}')
+            failures.append(
+                f'matrix row at line {line_number} must have exactly Feature, Status, and Runtime truth cells: {cells[0]}'
+            )
             continue
         feature, status, evidence = cells
+        if not feature.strip():
+            failures.append(f'matrix row at line {line_number} has an empty Feature cell')
+            continue
         rows.append((feature, status, evidence))
         if statuses and status.lower() not in statuses:
             failures.append(f'unknown status for {feature}: {status}')

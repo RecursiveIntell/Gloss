@@ -49,6 +49,45 @@ class FeatureMatrixConsistencyTests(unittest.TestCase):
         self.assertTrue(any("empty runtime-truth/evidence" in failure
                             for failure in GATE.validate(self.repo)))
 
+    def test_malformed_double_pipe_row_is_rejected(self):
+        """A row that opens with `||` is malformed and must not be certified.
+
+        Regression witness: the gate previously popped the leading empty cell and
+        certified the broken row, so a malformed release-facing matrix could pass.
+        """
+        fixture = self.valid_matrix.replace(
+            "| Installer package smoke |", "|| Installer package smoke |", 1)
+        self.assertNotEqual(fixture, self.valid_matrix, "fixture mutation must target a real matrix row")
+        self.matrix_path.write_text(fixture)
+        failures = GATE.validate(self.repo)
+        self.assertTrue(any("malformed matrix row" in failure for failure in failures), failures)
+
+    def test_row_with_a_missing_feature_cell_is_rejected(self):
+        """A row missing its Feature cell must fail, not be silently dropped.
+
+        The fixture keeps the REQUIRED feature name "DB doctor" present elsewhere
+        in the matrix, so the pre-existing required-name check cannot fire. Only
+        the new empty-Feature-cell branch can produce a failure. The assertion
+        therefore names that branch specifically, which means this test CANNOT
+        pass against the pre-fix gate.
+        """
+        fixture = self.valid_matrix + (
+            "\n| DB doctor | partial | duplicated required feature |\n"
+            "|  | partial | row whose Feature cell was blanked |\n"
+        )
+        self.assertIn("| DB doctor |", fixture, "the required feature name must remain present")
+        self.matrix_path.write_text(fixture)
+        failures = GATE.validate(self.repo)
+        self.assertTrue(failures, "a row with a missing Feature cell must not pass the gate")
+        self.assertTrue(
+            any("empty Feature cell" in failure for failure in failures),
+            f"the empty-Feature-cell branch must be the cause of the rejection: {failures}",
+        )
+        self.assertFalse(
+            any("feature matrix missing" in failure for failure in failures),
+            f"the required-name check must not be what fired: {failures}",
+        )
+
     def test_deb_rpm_claim_conflicting_with_appimage_configuration_is_rejected(self):
         fixture = self.valid_matrix.replace(
             "`.deb` and `.rpm` are **unsupported** in the current package gate.",

@@ -67,7 +67,8 @@ require("src/components/settings/SettingsDialog/index.tsx", "Run projection back
 require("src/components/settings/SettingsDialog/index.tsx", "Run retrieval probe", "retrieval probe UI")
 require("src/components/settings/SettingsDialog/index.tsx", "Rebuild TurboQuant artifacts", "TQ artifact rebuild UI")
 require("src/lib/tauri.ts", "getSemanticMemoryProfileStatus", "profile status API")
-require("src/lib/tauri.ts", "diagnoseRetrievalQuery", "retrieval diagnostics API")
+# diagnose_retrieval_query is operator-only; the IPC contract gate is the
+# authority on whether any registered command needs a product UI wrapper.
 require("src/lib/types.ts", "SemanticMemoryProfileStatus", "profile status TS type")
 require("src/lib/types.ts", "RetrievalDiagnostics", "retrieval diagnostics TS type")
 

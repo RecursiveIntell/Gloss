@@ -946,6 +946,19 @@ impl NotebookDb {
         Ok(recovered)
     }
 
+    /// Leave canonical text and FTS intact while retiring the source's old
+    /// labels into a replaced native artifact. Caller holds the writer transaction.
+    pub(crate) fn clear_source_embedding_mappings(
+        &self,
+        source_id: &str,
+    ) -> Result<(), GlossError> {
+        self.conn.execute(
+            "UPDATE chunks SET embedding_id=NULL, embedding_model=NULL WHERE source_id=?1",
+            [source_id],
+        )?;
+        Ok(())
+    }
+
     /// Update a mapping only after verified artifact publication, inside the
     /// native writer transaction. Source readiness requires all its chunks.
     pub fn update_chunk_embedding(

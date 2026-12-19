@@ -417,6 +417,12 @@ pub struct NativeDenseRebuild {
     pub chunks: Vec<crate::db::notebook_db::Chunk>,
     metadata: crate::db::notebook_db::EmbeddingIndexMetadata,
     embedding_failures: Vec<(String, Option<String>)>,
+    deferred: Option<DeferredRebuildSource>,
+}
+
+struct DeferredRebuildSource {
+    failure: (String, Option<String>),
+    chunks: Vec<crate::db::notebook_db::Chunk>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -438,20 +444,44 @@ pub struct NativeDenseRebuildReceipt {
 pub fn begin_dense_rebuild(
     db: &crate::db::notebook_db::NotebookDb,
     expected: &crate::db::notebook_db::EmbeddingIndexMetadata,
+    retry_source: Option<&str>,
 ) -> Result<NativeDenseRebuild, GlossError> {
     let id = uuid::Uuid::new_v4().to_string();
     db.with_dense_index_transaction(|db| {
-        let chunks = db.native_rebuild_chunks()?;
+        let mut chunks = db.native_rebuild_chunks()?;
+        let mut embedding_failures = db.native_embedding_failures()?;
+        // Only Retry may defer its already-failed source. The standalone
+        // rebuild remains a complete projection of the canonical snapshot.
+        let deferred = if let Some(source_id) = retry_source {
+            let position = embedding_failures
+                .iter()
+                .position(|(id, _)| id == source_id)
+                .ok_or_else(|| {
+                    GlossError::Embedding(
+                        "Source is no longer blocked on embeddings; reload before retrying".into(),
+                    )
+                })?;
+            let (included, deferred) = chunks
+                .into_iter()
+                .partition(|chunk| chunk.source_id != source_id);
+            chunks = included;
+            Some(DeferredRebuildSource {
+                failure: embedding_failures.remove(position),
+                chunks: deferred,
+            })
+        } else {
+            None
+        };
         let mut metadata = expected.clone();
         metadata.status = "building".into();
         metadata.status_reason = Some(format!("native-rebuild:{id}"));
         db.upsert_embedding_index_metadata(&metadata)?;
-        let embedding_failures = db.native_embedding_failures()?;
         Ok(NativeDenseRebuild {
             id,
             chunks,
             metadata,
             embedding_failures,
+            deferred,
         })
     })
 }
@@ -521,7 +551,21 @@ impl NativeDenseRebuild {
         index: &HnswIndex,
     ) -> Result<NativeDenseRebuildReceipt, GlossError> {
         let result = db.with_dense_index_transaction(|db| {
-            if !self.still_owns(db)? || db.native_rebuild_chunks()? != self.chunks {
+            let mut chunks = db.native_rebuild_chunks()?;
+            if let Some(deferred) = &self.deferred {
+                let (included, omitted): (Vec<_>, Vec<_>) = chunks
+                    .into_iter()
+                    .partition(|chunk| chunk.source_id != deferred.failure.0);
+                if omitted != deferred.chunks
+                    || !db.native_embedding_failures()?.contains(&deferred.failure)
+                {
+                    return Err(GlossError::Embedding(
+                        "Deferred embedding failure changed during rebuild; retry required".into(),
+                    ));
+                }
+                chunks = included;
+            }
+            if !self.still_owns(db)? || chunks != self.chunks {
                 return Err(GlossError::Embedding(
                     "Notebook or embedding configuration changed during rebuild; retry required"
                         .into(),
@@ -545,6 +589,9 @@ impl NativeDenseRebuild {
             };
             index.published_digest.set(digest);
             index.save_atomic_verified(path, self.chunks.len().saturating_sub(1) as i64)?;
+            if let Some(deferred) = &self.deferred {
+                db.clear_source_embedding_mappings(&deferred.failure.0)?;
+            }
             for (label, chunk) in self.chunks.iter().enumerate() {
                 db.update_chunk_embedding(&chunk.id, label as i64, &self.metadata.model)?;
             }
@@ -664,7 +711,7 @@ mod audit_dense_tests {
         let mut changed = metadata();
         changed.model = "new-model".into();
         changed.dimensions = Some(2);
-        let rebuild = begin_dense_rebuild(&db, &changed).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &changed, None).unwrap();
         assert!(load_published_dense_index(&db, &path, &changed).is_err());
         let candidate = rebuild
             .build(|batch| Ok(vec![vec![0.0, 1.0]; batch.len()]))
@@ -698,7 +745,7 @@ mod audit_dense_tests {
         let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
         let path = native_dense_artifact_path(dir.path());
         let chunks = batch_fixture(&db, "a", 1);
-        let rebuild = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         assert!(
             publish_dense_batch(&db, &path, &chunks, &[vec![1.0, 0.0, 0.0]], &metadata()).is_err()
         );
@@ -775,7 +822,7 @@ mod audit_dense_tests {
         drop(initial);
         let original_bytes = std::fs::read(&path).unwrap();
         let before = db.native_rebuild_chunks().unwrap();
-        let rebuild = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         assert_eq!(rebuild.chunks[0].id, "a-c0");
         assert_eq!(rebuild.chunks[1].id, "z-c0");
         let candidate = rebuild.build(|batch| vectors(batch)).unwrap();
@@ -834,7 +881,7 @@ mod audit_dense_tests {
         }
         assert_eq!(db.get_chunk("b-c0").unwrap().embedding_id, None);
         assert!(load_published_dense_index(&db, &path, &metadata()).is_err());
-        let retry = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let retry = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         let candidate = retry.build(|batch| vectors(batch)).unwrap();
         retry.publish(&db, &path, &candidate).unwrap();
         let loaded = load_published_dense_index(&db, &path, &metadata()).unwrap();
@@ -872,11 +919,11 @@ mod audit_dense_tests {
         let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
         let path = native_dense_artifact_path(dir.path());
         batch_fixture(&db, "a", 1);
-        let first = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let first = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         let stale = first
             .build(|batch| Ok(vec![vec![1.0, 0.0, 0.0]; batch.len()]))
             .unwrap();
-        let retry = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let retry = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         assert!(first.publish(&db, &path, &stale).is_err());
         assert!(retry.still_owns(&db).unwrap());
         let candidate = retry
@@ -899,7 +946,7 @@ mod audit_dense_tests {
         let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
         let path = native_dense_artifact_path(dir.path());
         batch_fixture(&db, "a", 1);
-        let rebuild = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         let candidate = rebuild
             .build(|batch| Ok(vec![vec![1.0, 0.0, 0.0]; batch.len()]))
             .unwrap();
@@ -926,7 +973,7 @@ mod audit_dense_tests {
         let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
         let path = native_dense_artifact_path(dir.path());
         let chunks = batch_fixture(&db, "a", 1);
-        let rebuild = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         let error = rebuild
             .build(|_| Ok(vec![vec![f32::NAN, 0.0, 0.0]]))
             .err()
@@ -945,7 +992,7 @@ mod audit_dense_tests {
         );
         assert!(!path.exists());
         assert_eq!(db.get_chunks_without_embedding("a").unwrap(), chunks);
-        let retry = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let retry = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         let candidate = retry.build(|_| Ok(vec![vec![1.0, 0.0, 0.0]])).unwrap();
         retry.publish(&db, &path, &candidate).unwrap();
         let recovered = load_published_dense_index(&db, &path, &metadata()).unwrap();
@@ -972,7 +1019,7 @@ mod audit_dense_tests {
             )
             .unwrap();
         }
-        let rebuild = begin_dense_rebuild(&db, &metadata()).unwrap();
+        let rebuild = begin_dense_rebuild(&db, &metadata(), None).unwrap();
         db.update_source_status("changed", "error", Some("new extraction failure"))
             .unwrap();
         let candidate = rebuild
@@ -985,6 +1032,72 @@ mod audit_dense_tests {
         assert_eq!(
             db.get_source("changed").unwrap().error_message.as_deref(),
             Some("new extraction failure")
+        );
+    }
+
+    #[test]
+    fn retry_rebuild_defers_failed_legacy_chunk_without_losing_text_or_labels() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
+        let path = native_dense_artifact_path(dir.path());
+        let good = batch_fixture(&db, "ready", 1);
+        let bad = batch_fixture(&db, "legacy", 1);
+        // Give the failed source a historical label so the test catches
+        // accidental aliasing when the rebuilt artifact reuses labels.
+        for group in [&bad, &good] {
+            publish_dense_batch(&db, &path, group, &[vec![1.0, 0.0, 0.0]], &metadata()).unwrap();
+        }
+        db.update_source_status("legacy", "error", Some("legacy context rejection"))
+            .unwrap();
+        db.update_source_index_status("legacy", None, Some("blocked"), None)
+            .unwrap();
+        let embed = |batch: &[Chunk]| {
+            if batch.iter().any(|chunk| chunk.id == bad[0].id) {
+                Err(GlossError::EmbeddingInputTooLong)
+            } else {
+                Ok(vec![vec![1.0, 0.0, 0.0]; batch.len()])
+            }
+        };
+        let full = begin_dense_rebuild(&db, &metadata(), None).unwrap();
+        assert!(matches!(
+            full.build(embed),
+            Err(GlossError::EmbeddingInputTooLong)
+        ));
+        full.fail(&db, "context limit").unwrap();
+        assert!(begin_dense_rebuild(&db, &metadata(), Some("ready")).is_err());
+
+        let scoped = begin_dense_rebuild(&db, &metadata(), Some("legacy")).unwrap();
+        let candidate = scoped.build(embed).unwrap();
+        let receipt = scoped.publish(&db, &path, &candidate).unwrap();
+        assert_eq!(receipt.chunks_indexed, 1);
+        assert_eq!(receipt.sources_recovered, 0);
+        let preserved = db.get_chunk(&bad[0].id).unwrap();
+        assert_eq!(preserved.content, bad[0].content);
+        assert_eq!(
+            (preserved.embedding_id, preserved.embedding_model),
+            (None, None)
+        );
+        assert_eq!(db.get_source("legacy").unwrap().status, "error");
+        assert_eq!(db.get_chunk(&good[0].id).unwrap().embedding_id, Some(0));
+        let persisted = load_published_dense_index(&db, &path, &metadata()).unwrap();
+        assert_eq!(persisted.size(), 1);
+        assert_eq!(persisted.search(&[1.0, 0.0, 0.0], 1).unwrap()[0].0, 0);
+
+        // Exercise the canonical reset/append path at the same boundary used
+        // after the retry command has repaired the notebook's index.
+        db.reset_source_for_reingestion("notebook", "legacy")
+            .unwrap();
+        let mut replacement = bad[0].clone();
+        replacement.id = "legacy-rechunked".into();
+        db.insert_chunks(std::slice::from_ref(&replacement))
+            .unwrap();
+        let vectors = embed(std::slice::from_ref(&replacement)).unwrap();
+        publish_dense_batch(&db, &path, &[replacement], &vectors, &metadata()).unwrap();
+        assert_eq!(
+            load_published_dense_index(&db, &path, &metadata())
+                .unwrap()
+                .size(),
+            2
         );
     }
 

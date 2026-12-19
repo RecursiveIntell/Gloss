@@ -9,6 +9,31 @@ fn approx_tokens(text: &str) -> usize {
     text.len() / 4
 }
 
+/// Conservative token estimate for dense text (JSON, paths, code) where
+/// punctuation and digits tokenize far more densely than prose. Used only for
+/// the embedding-safety cap so a chunk stays inside small embedding model
+/// contexts (for example Ollama `nomic-embed-text`'s 2048 tokens).
+fn embed_safe_tokens(text: &str) -> usize {
+    let mut letters = 0usize;
+    let mut digits = 0usize;
+    let mut punctuation = 0usize;
+    for ch in text.chars() {
+        if ch.is_alphabetic() {
+            letters += 1;
+        } else if ch.is_numeric() {
+            digits += 1;
+        } else if !ch.is_whitespace() {
+            punctuation += 1;
+        }
+    }
+    let dense = letters.div_ceil(4) + digits.div_ceil(2) + punctuation;
+    dense.max(text.len() / 4)
+}
+
+/// Max conservative token estimate per chunk before an embedding model with a
+/// small context window rejects the input (`truncate: false`).
+const SAFE_EMBED_TOKENS: usize = 1500;
+
 /// Snap a byte offset to the nearest valid UTF-8 char boundary.
 /// Searches backward from `offset` to find a valid boundary.
 fn snap_to_char_boundary(text: &str, offset: usize) -> usize {
@@ -71,6 +96,25 @@ pub fn chunk_text_with_title(
         )
     } else {
         recursive_split(text, target_chars, max_chars, overlap_chars)
+    };
+    // Split any chunk whose dense token estimate exceeds the embedding-safe
+    // cap, keeping normal prose chunks unchanged.
+    let raw_chunks: Vec<String> = {
+        let mut safe = Vec::with_capacity(raw_chunks.len());
+        for chunk in raw_chunks {
+            let dense_tokens = embed_safe_tokens(&chunk);
+            if dense_tokens <= SAFE_EMBED_TOKENS {
+                safe.push(chunk);
+                continue;
+            }
+            let chars = chunk.chars().count().max(1);
+            let budget = (chars * SAFE_EMBED_TOKENS / dense_tokens)
+                .max(min_chars)
+                .min(max_chars);
+            let sub_overlap = overlap_chars.min(budget / 4);
+            safe.extend(recursive_split(&chunk, budget, budget, sub_overlap));
+        }
+        safe
     };
 
     let mut result = Vec::new();
@@ -574,5 +618,24 @@ mod tests {
             extract_section_heading("def process(data):\n    pass", "py"),
             Some("def process(data)".to_string())
         );
+    }
+
+    #[test]
+    fn dense_json_chunks_respect_embedding_context_cap() {
+        // JSON-like text tokenizes far denser than 4 chars/token.
+        let line = "\"key\": \"value/path/12345\", \"n\": 123456, ";
+        let text = format!("{{ {} }}", line.repeat(180));
+        assert!(embed_safe_tokens(&text) > SAFE_EMBED_TOKENS);
+        let chunks = chunk_text(&text, "dense");
+        assert!(chunks.len() > 1);
+        for chunk in &chunks {
+            assert!(
+                embed_safe_tokens(&chunk.content) <= SAFE_EMBED_TOKENS,
+                "dense chunk exceeds embedding-safe cap: {}",
+                embed_safe_tokens(&chunk.content)
+            );
+        }
+        let total_chars: usize = chunks.iter().map(|c| c.content.len()).sum();
+        assert!(total_chars >= text.len());
     }
 }

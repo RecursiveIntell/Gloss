@@ -36,7 +36,7 @@ mod history;
 mod prompt_budget;
 pub(crate) mod receipts;
 mod streaming;
-use prompt_budget::compute_dynamic_num_ctx;
+use prompt_budget::{compute_dynamic_num_ctx, context_char_budget};
 mod types;
 
 // Re-export helpers used by send_message / stream_chat_response and other
@@ -3014,9 +3014,10 @@ pub async fn send_message(
                 None
             }
         };
-        let query_variants = crate::retrieval::hybrid_search::rewrite_query_multi_angle(
+        let query_variants = crate::retrieval::hybrid_search::rewrite_query_multi_angle_with_model(
             &query,
             rewrite_provider.as_deref(),
+            Some(&model),
         )
         .await;
         let mut local_outcome = {
@@ -3114,13 +3115,45 @@ pub async fn send_message(
                 },
             );
             retrieval_outcome_for_evidence = Some(local_outcome.clone());
-            // Passages arrive score-ordered; stop adding once the total
-            // character budget is reached so the prompt stays inside the
-            // model context window.
+            // Passages arrive score-ordered; stop adding once the budget is
+            // reached so the prompt fits the effective model context window.
+            // The budget derives from the model window (system prompt, history
+            // and response budget reserved) and is capped at the global limit.
+            let context_char_budget = {
+                let system_prompt_chars =
+                    crate::retrieval::context::ContextAssembler::build_system_prompt(
+                        effective_custom_goal.as_deref(),
+                        &effective_style,
+                        resolved_scope.kind(),
+                        resolved_scope.manifest_sources(),
+                    )
+                    .chars()
+                    .count();
+                let history_chars: usize =
+                    crate::retrieval::context::ContextAssembler::format_history(&history, 10)
+                        .iter()
+                        .map(|(role, content)| role.len() + content.chars().count() + 16)
+                        .sum();
+                let base_max_tokens: u32 = 2048;
+                let response_length_multiplier: f64 = match effective_response_length.as_str() {
+                    "short" => 0.5,
+                    "long" => 2.0,
+                    _ => 1.0,
+                };
+                let max_tokens = (base_max_tokens as f64 * response_length_multiplier)
+                    .round()
+                    .max(1.0) as u32;
+                context_char_budget(
+                    model_context_window,
+                    max_tokens,
+                    system_prompt_chars.saturating_add(history_chars),
+                )
+                .min(MAX_CONTEXT_CHARS_TOTAL)
+            };
             let mut passages = Vec::with_capacity(local_outcome.results.len());
             let mut total_chars = 0usize;
             for result in &local_outcome.results {
-                if total_chars >= MAX_CONTEXT_CHARS_TOTAL && !passages.is_empty() {
+                if total_chars >= context_char_budget && !passages.is_empty() {
                     tracing::info!(
                         included = passages.len(),
                         dropped = local_outcome.results.len() - passages.len(),

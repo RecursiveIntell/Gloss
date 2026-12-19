@@ -43,9 +43,50 @@ pub(super) struct ContextBudgetResult {
     pub estimated_context_limit_exceeded: bool,
 }
 
+/// Character budget for retrieved passages injected into the user turn so the
+/// assembled prompt fits the effective model context window. Mirrors
+/// `compute_dynamic_num_ctx` limits and reserves room for the system prompt,
+/// conversation history, the response budget and the same 1024-token margin.
+pub(super) fn context_char_budget(
+    model_context_window: Option<i32>,
+    max_tokens: u32,
+    fixed_prompt_chars: usize,
+) -> usize {
+    let model_limit = model_context_window
+        .and_then(|window| u32::try_from(window).ok())
+        .filter(|window| *window > 0)
+        .unwrap_or(DEFAULT_CONTEXT_WINDOW_TOKENS)
+        .min(MAX_CONTEXT_WINDOW_TOKENS);
+    let fixed_tokens = if fixed_prompt_chars == 0 {
+        0
+    } else {
+        (u32::try_from(fixed_prompt_chars).unwrap_or(u32::MAX) / 4).max(1)
+    };
+    let available = model_limit
+        .saturating_sub(max_tokens)
+        .saturating_sub(fixed_tokens)
+        .saturating_sub(1_024);
+    usize::try_from(available.saturating_mul(4)).unwrap_or(usize::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn context_char_budget_fits_model_window() {
+        // 8192 window minus 2048 response, ~500 fixed prompt and 1024 margin.
+        let budget = context_char_budget(Some(8192), 2048, 2000);
+        assert_eq!(budget, (8192 - 2048 - 500 - 1024) * 4);
+        assert!(
+            budget < 32_000,
+            "8192-window prompt must be smaller than 32k chars"
+        );
+        // A missing window uses the same default as prompt budgeting.
+        assert_eq!(context_char_budget(None, 2048, 0), (8192 - 2048 - 1024) * 4);
+        // Long response budget never underflows.
+        assert_eq!(context_char_budget(Some(8192), 65_536, 0), 0);
+    }
+
     #[test]
     fn oversized_prompt_is_disclosed_but_never_claimed_trimmed() {
         for role in ["user", "assistant"] {

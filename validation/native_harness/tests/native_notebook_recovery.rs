@@ -73,7 +73,7 @@ fn short_code_and_toml_files_recover_into_a_searchable_notebook() {
         Some("fixture-only".into()),
         3,
     );
-    let broken = dense::begin_dense_rebuild(&db, &metadata).unwrap();
+    let broken = dense::begin_dense_rebuild(&db, &metadata, None).unwrap();
     assert!(broken
         .build(
             |_| Err(gloss_native_contract_tests::error::GlossError::Embedding(
@@ -146,7 +146,7 @@ fn short_code_and_toml_files_recover_into_a_searchable_notebook() {
             .collect::<Vec<_>>()
     });
     let client = embedding_contract::ollama_client(&url, "fixture", 5, false).unwrap();
-    let rebuild = dense::begin_dense_rebuild(&db, &metadata).unwrap();
+    let rebuild = dense::begin_dense_rebuild(&db, &metadata, None).unwrap();
     let candidate = rebuild
         .build(|chunks| {
             embedding_contract::ollama_embed_sync(

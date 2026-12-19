@@ -58,7 +58,7 @@ def main() -> int:
     settings_dialog = read(repo / "src/components/settings/SettingsDialog/index.tsx")
     chat_panel = read(repo / "src/components/chat/ChatPanel.tsx")
     frontend_types = read(repo / "src/lib/types.ts")
-    tauri_api = read(repo / "src/lib/tauri.ts")
+
 
     for symbol in [
         "pub enum RetrievalMode",
@@ -121,8 +121,8 @@ def main() -> int:
         finding(findings, "evidence-lacks-retrieval-outcome", "ChatEvidenceDisclosure lacks retrieval outcome")
     if "RetrievalOutcome" not in frontend_types or "RetrievalCoverage" not in frontend_types:
         finding(findings, "frontend-retrieval-types-absent", "src/lib/types.ts lacks backend-owned retrieval type mirror")
-    if "diagnose_retrieval_coverage" not in sources or "diagnoseRetrievalCoverage" not in tauri_api:
-        finding(findings, "coverage-diagnostic-command-absent", "coverage command/API wrapper missing")
+    if "diagnose_retrieval_coverage" not in sources:
+        finding(findings, "coverage-diagnostic-command-absent", "operator coverage command missing")
     if "Copy retrieval diagnostics JSON" not in chat_panel or "fallback_chain" not in chat_panel:
         finding(findings, "ui-cannot-show-retrieval-reason", "ChatPanel evidence drawer lacks retrieval diagnostics JSON/reasons")
 

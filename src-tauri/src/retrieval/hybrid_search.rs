@@ -269,7 +269,18 @@ pub fn local_retrieval_outcome_with_query_variants(
                     None => embedder.embed_one(query)?,
                 };
                 let dense_limit = dense_scope_overfetch_limit(top_k, &coverage);
-                let hnsw_results = index.search(&query_embedding_vec, dense_limit)?;
+                let hnsw_results = match index.search(&query_embedding_vec, dense_limit) {
+                    Ok(results) => results,
+                    Err(err) => {
+                        tracing::warn!(
+                            "Native dense HNSW search failed; degrading to BM25-only: {err}"
+                        );
+                        dense_reason = Some(RetrievalReasonCode::DenseEngineUnavailable);
+                        fallback_chain.push(RetrievalReasonCode::DenseEngineUnavailable);
+                        dense_available = false;
+                        Vec::new()
+                    }
+                };
                 for (rank, (label, _distance)) in hnsw_results.iter().enumerate() {
                     if let Ok(chunk) = nb_db.get_chunk_by_embedding_id(*label as i64) {
                         if scope_allows_chunk(scope, &chunk) {
@@ -277,7 +288,7 @@ pub fn local_retrieval_outcome_with_query_variants(
                         }
                     }
                 }
-                if dense_chunks.is_empty() {
+                if dense_chunks.is_empty() && dense_reason.is_none() {
                     dense_reason = Some(RetrievalReasonCode::DenseNoQueryMatches);
                     fallback_chain.push(RetrievalReasonCode::DenseNoQueryMatches);
                 }
@@ -600,6 +611,18 @@ pub async fn rewrite_query_multi_angle(
     query: &str,
     provider: Option<&dyn LlmProvider>,
 ) -> Vec<String> {
+    rewrite_query_multi_angle_with_model(query, provider, None).await
+}
+
+/// Same as `rewrite_query_multi_angle`, but a configured `preferred_model`
+/// (the chat model selected for this turn) is used instead of the provider's
+/// first listed model. Ollama lists embedding-only models first in `/api/tags`,
+/// and sending a chat request to one fails with HTTP 400 on every turn.
+pub async fn rewrite_query_multi_angle_with_model(
+    query: &str,
+    provider: Option<&dyn LlmProvider>,
+    preferred_model: Option<&str>,
+) -> Vec<String> {
     let original_only = || vec![query.trim().to_string()];
     let Some(provider) = provider else {
         return original_only();
@@ -608,18 +631,31 @@ pub async fn rewrite_query_multi_angle(
     if trimmed_query.is_empty() {
         return original_only();
     }
+    let preferred_model = preferred_model
+        .map(str::trim)
+        .filter(|model| !model.is_empty())
+        .map(str::to_string);
 
     let rewrite = async {
-        let models = provider.list_models().await?;
-        let model = models.first().ok_or_else(|| GlossError::Provider {
-            provider: provider.provider_type().as_str().to_string(),
-            source: anyhow::anyhow!("no models available for query rewriting"),
-        })?;
+        let model_id = match preferred_model.as_deref() {
+            Some(model) => model.to_string(),
+            None => {
+                let models = provider.list_models().await?;
+                models
+                    .first()
+                    .ok_or_else(|| GlossError::Provider {
+                        provider: provider.provider_type().as_str().to_string(),
+                        source: anyhow::anyhow!("no models available for query rewriting"),
+                    })?
+                    .id
+                    .clone()
+            }
+        };
         let prompt = format!(
             "Rephrase this search query in 2 different ways to find the same information: {trimmed_query}"
         );
         let request = ChatRequest {
-            model: model.id.clone(),
+            model: model_id,
             system_prompt: Some(
                 "Return exactly two concise search query rewrites, one per line. Do not add commentary."
                     .to_string(),
@@ -1546,5 +1582,82 @@ mod tests {
         assert!(outcome
             .fallback_chain
             .contains(&RetrievalReasonCode::NoEmbeddedChunks));
+    }
+
+    /// A native dense search failure (here: query/index dimension mismatch)
+    /// must degrade to the BM25 baseline with a typed reason, not fail the
+    /// whole retrieval and therefore the chat turn.
+    #[test]
+    fn dense_search_error_degrades_to_bm25_with_typed_reason() {
+        use std::io::{Read, Write};
+
+        // Mock Ollama: serves only the dimension probe (3 dims).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf).unwrap();
+            let body = r#"{"embeddings":[[0.1,0.2,0.3]]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(response.as_bytes());
+        });
+        let embedder =
+            EmbeddingService::new_ollama(&format!("http://{addr}"), "bge-m3", 5, false).unwrap();
+        server.join().unwrap();
+        let index = HnswIndex::new(3).unwrap();
+
+        let dir = tempdir().unwrap();
+        let db = NotebookDb::open(&dir.path().join("notebook.db")).unwrap();
+        let selected = source("selected");
+        db.insert_source(&selected).unwrap();
+        let mut record = chunk("c1", "selected");
+        record.content = "needle lexical content".to_string();
+        record.embedding_id = Some(1);
+        record.embedding_model = Some("ollama:bge-m3".to_string());
+        db.insert_chunk(&record).unwrap();
+        let scope = SourceScope::Explicit(vec!["selected".to_string()]).resolve(&[selected]);
+
+        // 5-dim precomputed query against a 3-dim index: index.search errors.
+        let wrong_dims = [0.1_f32; 5];
+        let outcome = local_retrieval_outcome_with_query(
+            "needle",
+            &db,
+            Some(&embedder),
+            Some(&index),
+            Some(&wrong_dims),
+            None,
+            true,
+            &scope,
+            4,
+            "trace-dense-search-error".to_string(),
+        )
+        .expect("dense search failure must not fail retrieval");
+
+        assert_eq!(outcome.mode, RetrievalMode::Bm25Only);
+        assert!(outcome.degraded);
+        assert!(outcome
+            .results
+            .iter()
+            .any(|result| result.chunk_id.as_deref() == Some("c1")));
+        assert!(outcome
+            .fallback_chain
+            .contains(&RetrievalReasonCode::DenseEngineUnavailable));
+        let dense = outcome
+            .engines
+            .iter()
+            .find(|engine| engine.engine == "native_dense_hnsw")
+            .unwrap();
+        assert!(dense.attempted);
+        assert!(!dense.available);
+        assert!(!dense.contributed);
+        assert_eq!(
+            dense.reason_code,
+            Some(RetrievalReasonCode::DenseEngineUnavailable)
+        );
     }
 }

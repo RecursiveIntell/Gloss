@@ -946,6 +946,19 @@ impl NotebookDb {
         Ok(recovered)
     }
 
+    /// Leave canonical text and FTS intact while retiring the source's old
+    /// labels into a replaced native artifact. Caller holds the writer transaction.
+    pub(crate) fn clear_source_embedding_mappings(
+        &self,
+        source_id: &str,
+    ) -> Result<(), GlossError> {
+        self.conn.execute(
+            "UPDATE chunks SET embedding_id=NULL, embedding_model=NULL WHERE source_id=?1",
+            [source_id],
+        )?;
+        Ok(())
+    }
+
     /// Update a mapping only after verified artifact publication, inside the
     /// native writer transaction. Source readiness requires all its chunks.
     pub fn update_chunk_embedding(
@@ -2000,6 +2013,26 @@ impl NotebookDb {
         Ok(())
     }
 
+    /// Give an untitled conversation a readable title derived from its first
+    /// user turn, and bump `updated_at` on every turn so the conversation list
+    /// (ordered by `updated_at DESC`) reflects real recency. An explicit title
+    /// is never overwritten.
+    pub fn touch_conversation_after_user_turn(
+        &self,
+        id: &str,
+        first_user_text: &str,
+    ) -> Result<(), GlossError> {
+        let title = conversation_title_from_text(first_user_text);
+        self.conn.execute(
+            "UPDATE conversations
+                SET title = CASE WHEN title IS NULL OR trim(title) = '' THEN ?1 ELSE title END,
+                    updated_at = datetime('now')
+              WHERE id = ?2",
+            rusqlite::params![title, id],
+        )?;
+        Ok(())
+    }
+
     // -- Messages --
 
     /// Load messages for a conversation.
@@ -2702,7 +2735,15 @@ impl NotebookDb {
                     missing_summaries: row.get(3)?,
                     chunk_count: row.get(4)?,
                     sources_with_chunks: row.get(5)?,
-                    total_words: row.get(6)?,
+                    // SQLite integers are i64; rusqlite 0.41 removed the u64
+                    // FromSql impl. A negative sum means corrupt word counts.
+                    total_words: u64::try_from(row.get::<_, i64>(6)?).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            6,
+                            rusqlite::types::Type::Integer,
+                            Box::new(error),
+                        )
+                    })?,
                 })
             },
         )?;
@@ -2725,10 +2766,98 @@ impl NotebookDb {
     }
 }
 
+/// Maximum characters in a derived conversation title.
+pub const CONVERSATION_TITLE_MAX_CHARS: usize = 60;
+
+/// Derive a single-line conversation title from a user turn: collapse
+/// whitespace, drop trailing model-control suffixes such as `/no_think`, and
+/// truncate on a character boundary with an ellipsis.
+pub fn conversation_title_from_text(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .filter(|ch| !ch.is_control() || ch.is_whitespace())
+        .collect();
+    let mut words: Vec<&str> = cleaned.split_whitespace().collect();
+    while matches!(words.last().copied(), Some("/no_think" | "/think")) {
+        words.pop();
+    }
+    let collapsed = words.join(" ");
+    if collapsed.is_empty() {
+        return "New conversation".to_string();
+    }
+    if collapsed.chars().count() <= CONVERSATION_TITLE_MAX_CHARS {
+        return collapsed;
+    }
+    let mut title: String = collapsed
+        .chars()
+        .take(CONVERSATION_TITLE_MAX_CHARS - 1)
+        .collect();
+    if let Some(space) = title
+        .rfind(' ')
+        .filter(|index| title[..*index].chars().count() > 24)
+    {
+        title.truncate(space);
+    }
+    format!("{}…", title.trim_end_matches([' ', ',', '.', ';', ':']))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn conversation_title_is_single_line_bounded_and_control_free() {
+        assert_eq!(
+            conversation_title_from_text("  What is   a keystone\nspecies? /no_think "),
+            "What is a keystone species?"
+        );
+        assert_eq!(conversation_title_from_text(" \n\t "), "New conversation");
+        assert_eq!(
+            conversation_title_from_text("Read /tmp/a.txt"),
+            "Read /tmp/a.txt"
+        );
+        assert_eq!(conversation_title_from_text("A\u{0000}B"), "AB");
+        let long = "Explain the relationship between sea otters urchins and kelp forest collapse along the Pacific coast";
+        let title = conversation_title_from_text(long);
+        assert!(
+            title.chars().count() <= CONVERSATION_TITLE_MAX_CHARS,
+            "{title}"
+        );
+        assert!(title.ends_with('…'));
+        assert!(!title.contains("  "));
+        let unicode = "海".repeat(90);
+        assert!(
+            conversation_title_from_text(&unicode).chars().count() <= CONVERSATION_TITLE_MAX_CHARS
+        );
+    }
+
+    #[test]
+    fn first_user_turn_titles_untitled_conversation_without_overwriting_explicit_titles() {
+        let db = test_db();
+        db.create_conversation("c1").unwrap();
+        db.touch_conversation_after_user_turn("c1", "Why do anemones close at low tide?")
+            .unwrap();
+        db.touch_conversation_after_user_turn("c1", "A later question")
+            .unwrap();
+        let title = |id: &str| {
+            db.list_conversations()
+                .unwrap()
+                .into_iter()
+                .find(|c| c.id == id)
+                .unwrap()
+                .title
+        };
+        assert_eq!(
+            title("c1").as_deref(),
+            Some("Why do anemones close at low tide?")
+        );
+        db.create_conversation("c2").unwrap();
+        db.update_conversation_title("c2", "Pinned name").unwrap();
+        db.touch_conversation_after_user_turn("c2", "Different text")
+            .unwrap();
+        assert_eq!(title("c2").as_deref(), Some("Pinned name"));
+    }
 
     fn test_db() -> NotebookDb {
         let dir = tempdir().unwrap();

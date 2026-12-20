@@ -36,7 +36,7 @@ mod history;
 mod prompt_budget;
 pub(crate) mod receipts;
 mod streaming;
-use prompt_budget::compute_dynamic_num_ctx;
+use prompt_budget::{compute_dynamic_num_ctx, context_char_budget};
 mod types;
 
 // Re-export helpers used by send_message / stream_chat_response and other
@@ -214,7 +214,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some(&error),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -230,7 +230,8 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
-                terminal.emit_error(&error);
+                let terminal_text = terminal_text_with_ledger_disclosure(&error, status_result);
+                terminal.emit_error(&terminal_text);
             }
             app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
         }
@@ -312,7 +313,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring GPU gate"),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -329,13 +330,16 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     true,
                 );
                 app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
-                terminal.emit_cancelled("Chat cancelled before acquiring GPU gate");
+                let terminal_text = terminal_text_with_ledger_disclosure(
+                    "Chat cancelled before acquiring GPU gate",
+                    status_result,
+                );
+                terminal.emit_cancelled(&terminal_text);
                 return;
             }
             Err(e) => {
                 tracing::error!(message_id = %message_id, error = %e, "GPU gate acquisition failed");
-                terminal.emit_error(&e.to_string());
-                persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -351,6 +355,9 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
+                let terminal_text =
+                    terminal_text_with_ledger_disclosure(&e.to_string(), status_result);
+                terminal.emit_error(&terminal_text);
                 record_chat_attempt_trace(
                     &attempt_trace,
                     &trace_data_dir,
@@ -394,7 +401,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring LLM gate"),
                     |_| {},
                 );
-                persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -411,14 +418,17 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     true,
                 );
                 app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
-                terminal.emit_cancelled("Chat cancelled before acquiring LLM gate");
+                let terminal_text = terminal_text_with_ledger_disclosure(
+                    "Chat cancelled before acquiring LLM gate",
+                    status_result,
+                );
+                terminal.emit_cancelled(&terminal_text);
                 return;
             }
             Err(e) => {
                 app_state.clear_gate_owner("GPU gate", "chat");
                 drop(gpu_permit);
-                terminal.emit_error(&e.to_string());
-                persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -434,6 +444,9 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
+                let terminal_text =
+                    terminal_text_with_ledger_disclosure(&e.to_string(), status_result);
+                terminal.emit_error(&terminal_text);
                 record_chat_attempt_trace(
                     &attempt_trace,
                     &trace_data_dir,
@@ -476,7 +489,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                 let full_response = &stream_result.full_response;
                 if !app_state.is_active_notebook_epoch(&notebook_id, epoch) {
                     // Notebook switched after stream completed — emit cancelled terminal
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -492,7 +505,11 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         stream_result.generation_receipt.response_digest.as_deref(),
                         true,
                     );
-                    terminal.emit_cancelled(CHAT_CANCELLED_NOTEBOOK_SWITCH);
+                    let terminal_text = terminal_text_with_ledger_disclosure(
+                        CHAT_CANCELLED_NOTEBOOK_SWITCH,
+                        status_result,
+                    );
+                    terminal.emit_cancelled(&terminal_text);
                     app_state.clear_gate_owner("GPU gate", "chat");
                     app_state.clear_gate_owner("LLM gate", "chat");
                     drop(gpu_permit);
@@ -556,7 +573,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         Some(&e.to_string()),
                         |_| {},
                     );
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -573,7 +590,11 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         true,
                     );
                     // DB insert failure → chat:error, NOT chat:done.
-                    terminal.emit_error(&format!("Assistant message persistence failed: {e}"));
+                    let terminal_text = terminal_text_with_ledger_disclosure(
+                        &format!("Assistant message persistence failed: {e}"),
+                        status_result,
+                    );
+                    terminal.emit_error(&terminal_text);
                     app_state.clear_gate_owner("GPU gate", "chat");
                     app_state.clear_gate_owner("LLM gate", "chat");
                     drop(gpu_permit);
@@ -632,7 +653,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                             trace.assistant_persisted = true;
                         },
                     );
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -648,6 +669,19 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         stream_result.generation_receipt.response_digest.as_deref(),
                         true,
                     );
+                    if let Err(err) = status_result {
+                        record_chat_attempt_trace(
+                            &attempt_trace,
+                            &trace_data_dir,
+                            "terminal_ledger_persist_failed",
+                            Some(Duration::ZERO),
+                            Some("Terminal chat attempt status was not persisted"),
+                            Some(&err.to_string()),
+                            |trace| {
+                                trace.error = Some(format!("terminal_ledger_persist_failed: {err}"))
+                            },
+                        );
+                    }
                 }
                 // Assistant message persisted successfully — now emit evidence and chat:done.
                 emit_chat_evidence(
@@ -673,8 +707,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     } else {
                         "Chat cancelled by user"
                     };
-                    terminal.emit_cancelled(terminal_reason);
-                    persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -690,13 +723,31 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         None,
                         true,
                     );
+                    let terminal_reason = match status_result {
+                        Ok(()) => terminal_reason.to_string(),
+                        Err(err) => {
+                            let disclosure =
+                                format!("{terminal_reason}; terminal_ledger_persist_failed: {err}");
+                            record_chat_attempt_trace(
+                                &attempt_trace,
+                                &trace_data_dir,
+                                "terminal_ledger_persist_failed",
+                                Some(Duration::ZERO),
+                                Some("Terminal chat attempt status was not persisted"),
+                                Some(&disclosure),
+                                |trace| trace.error = Some(disclosure.clone()),
+                            );
+                            disclosure
+                        }
+                    };
+                    terminal.emit_cancelled(&terminal_reason);
                     record_chat_attempt_trace(
                         &attempt_trace,
                         &trace_data_dir,
                         "cancelled",
                         Some(Duration::ZERO),
                         Some("Chat cancelled during streaming"),
-                        Some(terminal_reason),
+                        Some(&terminal_reason),
                         |_| {},
                     );
                 } else {
@@ -719,22 +770,43 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         false,
                         Some(&error_text),
                     );
-                    terminal.emit_error(&error_text);
-                    persist_chat_attempt_status(
-                        &app_state,
-                        &notebook_id,
-                        &conversation_id,
-                        &attempt_id,
-                        &message_id,
-                        Some(&user_message_id),
-                        Some(&provider_name),
-                        Some(&model),
-                        "error",
-                        Some("stream_error"),
-                        Some("provider_error"),
-                        Some(&error_text),
-                        None,
-                        true,
+                    let terminal_error_for_trace = std::cell::RefCell::new(error_text.clone());
+                    persist_terminal_status_before_event(
+                        || {
+                            persist_chat_attempt_status(
+                                &app_state,
+                                &notebook_id,
+                                &conversation_id,
+                                &attempt_id,
+                                &message_id,
+                                Some(&user_message_id),
+                                Some(&provider_name),
+                                Some(&model),
+                                "error",
+                                Some("stream_error"),
+                                Some("provider_error"),
+                                Some(&error_text),
+                                None,
+                                true,
+                            )
+                        },
+                        |status_result| {
+                            let (terminal_error, disclosure) =
+                                terminal_error_with_ledger_disclosure(&error_text, status_result);
+                            if let Some(disclosure) = disclosure {
+                                record_chat_attempt_trace(
+                                    &attempt_trace,
+                                    &trace_data_dir,
+                                    "terminal_ledger_persist_failed",
+                                    Some(Duration::ZERO),
+                                    Some("Terminal chat attempt status was not persisted"),
+                                    Some(&disclosure),
+                                    |trace| trace.error = Some(disclosure.clone()),
+                                );
+                            }
+                            *terminal_error_for_trace.borrow_mut() = terminal_error.clone();
+                            terminal.emit_error(&terminal_error);
+                        },
                     );
                     record_chat_attempt_trace(
                         &attempt_trace,
@@ -742,7 +814,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         "error",
                         Some(Duration::ZERO),
                         Some("Chat streaming failed"),
-                        Some(&error_text),
+                        Some(&terminal_error_for_trace.borrow()),
                         |_| {},
                     );
                 }
@@ -756,6 +828,42 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
         drop(permit);
         app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
     }
+}
+
+fn persist_terminal_status_before_event(
+    persist: impl FnOnce() -> Result<(), GlossError>,
+    emit: impl FnOnce(Result<(), GlossError>),
+) {
+    let result = persist();
+    emit(result);
+}
+
+/// Build the terminal error text for a failed terminal-status write.
+///
+/// The durable ledger write is attempted BEFORE the terminal event is emitted.
+/// When that write fails, the user must still receive exactly one terminal
+/// event, and that event must disclose the ledger failure rather than hide it.
+/// This is the single owner of that disclosure text.
+fn terminal_error_with_ledger_disclosure(
+    error_text: &str,
+    status_result: Result<(), GlossError>,
+) -> (String, Option<String>) {
+    match status_result {
+        Ok(()) => (error_text.to_string(), None),
+        Err(err) => {
+            let disclosure = format!("{error_text}; terminal_ledger_persist_failed: {err}");
+            (disclosure.clone(), Some(disclosure))
+        }
+    }
+}
+
+/// The terminal text for an early terminal (error or cancel) whose status write
+/// may have failed. One owner for the disclosure wording.
+fn terminal_text_with_ledger_disclosure(
+    text: &str,
+    status_result: Result<(), GlossError>,
+) -> String {
+    terminal_error_with_ledger_disclosure(text, status_result).0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -774,7 +882,7 @@ fn persist_chat_attempt_status(
     error_message: Option<&str>,
     response_digest: Option<&str>,
     terminal: bool,
-) {
+) -> Result<(), GlossError> {
     let attempt = ChatAttemptStatus {
         attempt_id: attempt_id.to_string(),
         notebook_id: notebook_id.to_string(),
@@ -792,9 +900,9 @@ fn persist_chat_attempt_status(
         partial_policy: Some("full_response_or_terminal_error".to_string()),
         terminal,
     };
-    if let Err(err) =
-        state.with_notebook_db_write(notebook_id, |db| db.upsert_chat_attempt_status(&attempt))
-    {
+    let result =
+        state.with_notebook_db_write(notebook_id, |db| db.upsert_chat_attempt_status(&attempt));
+    if let Err(err) = &result {
         tracing::warn!(
             notebook_id,
             conversation_id,
@@ -804,6 +912,7 @@ fn persist_chat_attempt_status(
             "failed to persist chat_attempts status"
         );
     }
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -820,7 +929,7 @@ fn persist_pre_stream_chat_error(
     error_code: &str,
     error_message: &str,
 ) {
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         state,
         notebook_id,
         conversation_id,
@@ -991,7 +1100,7 @@ pub(crate) fn effective_decoding_settings(
         },
         unsupported_fields,
         provider_capability: capability,
-        recorded_at: chrono::Utc::now().to_rfc3339(),
+        recorded_at: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -1264,7 +1373,7 @@ fn resolve_chat_provider_config<R: tauri::Runtime>(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 state,
                 notebook_id,
                 conversation_id,
@@ -1424,7 +1533,7 @@ fn check_chat_pre_provider_epoch<'a, R: tauri::Runtime>(
         Some(error),
         |_| {},
     );
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         state,
         notebook_id,
         conversation_id,
@@ -1562,7 +1671,7 @@ pub async fn send_message(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -1584,7 +1693,7 @@ pub async fn send_message(
     // ChatAttemptStatus is the durable terminal ledger; the replay ring buffer
     // is transport-only. Targeted cancellation is handled by the active
     // attempt's CancellationToken once provider generation starts.
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1643,7 +1752,7 @@ pub async fn send_message(
                 Some(&error),
                 |_| {},
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -1724,7 +1833,14 @@ pub async fn send_message(
         created_at: String::new(),
     };
     state.with_notebook_db_write(&notebook_id, |db| db.insert_message(&user_msg))?;
-    persist_chat_attempt_status(
+    // Presentation metadata only: a title/recency write failure must never
+    // block or fail the chat turn whose user message is already persisted.
+    if let Err(error) = state.with_notebook_db_write(&notebook_id, |db| {
+        db.touch_conversation_after_user_turn(&conversation_id, &query)
+    }) {
+        tracing::warn!(conversation_id = %conversation_id, error = %error, "Failed to update conversation title/recency");
+    }
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1774,7 +1890,7 @@ pub async fn send_message(
             trace.provider_base_url = Some(provider_config.base_url.clone());
         },
     );
-    persist_chat_attempt_status(
+    let _ = persist_chat_attempt_status(
         &state,
         &notebook_id,
         &conversation_id,
@@ -1914,7 +2030,7 @@ pub async fn send_message(
             Some(error),
             |_| {},
         );
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             &state,
             &notebook_id,
             &conversation_id,
@@ -2917,18 +3033,37 @@ pub async fn send_message(
         Vec::new()
     } else {
         // GlossLocalMemoryBackend::new — gloss-local retrieval path (ranked before raw-content-text-fallback)
+        // Rewrite asynchronously before entering spawn_blocking; the blocking
+        // retrieval owns the DB lock and receives only precomputed variants.
+        // Provider construction uses this turn's already-resolved config and
+        // remains fail-open if construction or rewriting is unavailable.
+        let rewrite_provider = match crate::providers::build_provider(&provider_config) {
+            Ok(provider) => Some(provider),
+            Err(error) => {
+                tracing::warn!(error = %error, "query rewrite provider unavailable; using original query");
+                None
+            }
+        };
+        let query_variants = crate::retrieval::hybrid_search::rewrite_query_multi_angle_with_model(
+            &query,
+            rewrite_provider.as_deref(),
+            Some(&model),
+        )
+        .await;
         let mut local_outcome = {
             let app_handle = app_handle.clone();
             let notebook_id = notebook_id.clone();
             let query = query.clone();
+            let query_variants = query_variants.clone();
             let resolved_scope = resolved_scope.clone();
             let retrieval_receipt_id = retrieval_receipt_id.clone();
 
             tokio::task::spawn_blocking(move || {
                 let state = app_handle.state::<AppState>();
-                state.local_retrieval_outcome(
+                state.local_retrieval_outcome_with_query_variants(
                     &notebook_id,
                     &query,
+                    &query_variants,
                     &resolved_scope,
                     top_k,
                     retrieval_receipt_id,
@@ -3010,13 +3145,45 @@ pub async fn send_message(
                 },
             );
             retrieval_outcome_for_evidence = Some(local_outcome.clone());
-            // Passages arrive score-ordered; stop adding once the total
-            // character budget is reached so the prompt stays inside the
-            // model context window.
+            // Passages arrive score-ordered; stop adding once the budget is
+            // reached so the prompt fits the effective model context window.
+            // The budget derives from the model window (system prompt, history
+            // and response budget reserved) and is capped at the global limit.
+            let context_char_budget = {
+                let system_prompt_chars =
+                    crate::retrieval::context::ContextAssembler::build_system_prompt(
+                        effective_custom_goal.as_deref(),
+                        &effective_style,
+                        resolved_scope.kind(),
+                        resolved_scope.manifest_sources(),
+                    )
+                    .chars()
+                    .count();
+                let history_chars: usize =
+                    crate::retrieval::context::ContextAssembler::format_history(&history, 10)
+                        .iter()
+                        .map(|(role, content)| role.len() + content.chars().count() + 16)
+                        .sum();
+                let base_max_tokens: u32 = 2048;
+                let response_length_multiplier: f64 = match effective_response_length.as_str() {
+                    "short" => 0.5,
+                    "long" => 2.0,
+                    _ => 1.0,
+                };
+                let max_tokens = (base_max_tokens as f64 * response_length_multiplier)
+                    .round()
+                    .max(1.0) as u32;
+                context_char_budget(
+                    model_context_window,
+                    max_tokens,
+                    system_prompt_chars.saturating_add(history_chars),
+                )
+                .min(MAX_CONTEXT_CHARS_TOTAL)
+            };
             let mut passages = Vec::with_capacity(local_outcome.results.len());
             let mut total_chars = 0usize;
             for result in &local_outcome.results {
-                if total_chars >= MAX_CONTEXT_CHARS_TOTAL && !passages.is_empty() {
+                if total_chars >= context_char_budget && !passages.is_empty() {
                     tracing::info!(
                         included = passages.len(),
                         dropped = local_outcome.results.len() - passages.len(),
@@ -3404,7 +3571,7 @@ pub async fn send_message(
                 &message_id,
                 &error,
             );
-            persist_chat_attempt_status(
+            let _ = persist_chat_attempt_status(
                 &state,
                 &notebook_id,
                 &conversation_id,
@@ -3900,7 +4067,7 @@ mod tests {
             Some(scope_mode.to_string()),
         )));
         let attempt_id = chat_attempt_trace_snapshot(&trace).attempt_id;
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             state,
             notebook_id,
             "conversation",
@@ -4392,7 +4559,7 @@ mod tests {
             Some("none".to_string()),
         )));
         let attempt_id = chat_attempt_trace_snapshot(&trace).attempt_id;
-        persist_chat_attempt_status(
+        let _ = persist_chat_attempt_status(
             &state,
             notebook_id,
             "conversation",
@@ -5463,6 +5630,7 @@ mod tests {
             persistence_failure,
             cancel_after_first_token,
             None,
+            false,
         )
         .await
     }
@@ -5472,6 +5640,7 @@ mod tests {
         persistence_failure: bool,
         cancel_after_first_token: bool,
         blocked_gate: Option<&str>,
+        terminal_ledger_failure: bool,
     ) -> SpawnedLifecycleOutcome {
         let data_dir = tempfile::tempdir().expect("temporary state directory");
         let state = AppState::initialize_for_test(data_dir.path()).expect("test app state");
@@ -5496,6 +5665,41 @@ mod tests {
         state
             .with_notebook_db_write(notebook_id, |db| db.create_conversation(conversation_id))
             .expect("test conversation");
+        if terminal_ledger_failure {
+            // Seed a real non-terminal row, then make every terminal status write
+            // fail for real (SQLite triggers on INSERT and UPDATE for attempt-1).
+            persist_chat_attempt_status(
+                &state,
+                notebook_id,
+                conversation_id,
+                attempt_id,
+                message_id,
+                Some("user-1"),
+                Some("ollama"),
+                Some("scripted-model"),
+                "running",
+                Some("streaming"),
+                None,
+                None,
+                None,
+                false,
+            )
+            .expect("seed the running chat attempt ledger row");
+            state
+                .with_notebook_db_write(notebook_id, |db| {
+                    Ok(db.conn().execute_batch(
+                        "CREATE TRIGGER reject_terminal_ledger_insert
+                         BEFORE INSERT ON chat_attempts
+                         WHEN NEW.attempt_id = 'attempt-1' AND NEW.status <> 'running'
+                         BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;
+                         CREATE TRIGGER reject_terminal_ledger_update
+                         BEFORE UPDATE ON chat_attempts
+                         WHEN NEW.attempt_id = 'attempt-1' AND NEW.status <> 'running'
+                         BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;",
+                    )?)
+                })
+                .expect("install terminal ledger failure trigger");
+        }
         if persistence_failure {
             state
                 .with_notebook_db_write(notebook_id, |db| {
@@ -5752,6 +5956,57 @@ mod tests {
         assert!(outcome.terminal_at.is_some());
     }
 
+    #[test]
+    fn terminal_error_status_write_precedes_terminal_event_negative_witness() {
+        let sequence = std::cell::RefCell::new(Vec::new());
+        persist_terminal_status_before_event(
+            || {
+                sequence.borrow_mut().push("terminal_status_write");
+                Ok(())
+            },
+            |_| sequence.borrow_mut().push("terminal_event"),
+        );
+        assert_eq!(
+            sequence.into_inner(),
+            ["terminal_status_write", "terminal_event"],
+            "the pre-fix emit-then-persist behavior would reverse this sequence and fail"
+        );
+    }
+
+    #[test]
+    fn terminal_error_status_write_failure_discloses_without_false_closure() {
+        // This exercises the PRODUCTION disclosure builder, not a local copy of
+        // its logic. A test-local reimplementation would be tautological.
+        let (terminal_error, disclosure) = terminal_error_with_ledger_disclosure(
+            "provider failure",
+            Err(GlossError::Other(
+                "injected terminal notebook write failure".to_string(),
+            )),
+        );
+        assert_eq!(
+            terminal_error,
+            "provider failure; terminal_ledger_persist_failed: injected terminal notebook write failure",
+            "the terminal error text must disclose the failed ledger write",
+        );
+        assert!(
+            disclosure.is_some(),
+            "a failed ledger write must produce a disclosure for the attempt trace",
+        );
+
+        // A successful write must NOT disclose anything and must not alter the
+        // provider error text.
+        let (terminal_error_ok, disclosure_ok) =
+            terminal_error_with_ledger_disclosure("provider failure", Ok(()));
+        assert_eq!(
+            terminal_error_ok, "provider failure",
+            "a successful ledger write must not alter the terminal error text",
+        );
+        assert!(
+            disclosure_ok.is_none(),
+            "a successful ledger write must not produce a disclosure",
+        );
+    }
+
     #[tokio::test]
     async fn spawned_lifecycle_stop_chat_cancels_gpu_queue_without_provider_start() {
         let outcome = run_spawned_lifecycle_case_with_blocked_gate(
@@ -5759,6 +6014,7 @@ mod tests {
             false,
             false,
             Some("GPU gate"),
+            false,
         )
         .await;
         assert_spawned_terminal_contract(&outcome, "cancelled", "cancelled", "gpu_gate_cancelled");
@@ -5772,10 +6028,124 @@ mod tests {
             false,
             false,
             Some("LLM gate"),
+            false,
         )
         .await;
         assert_spawned_terminal_contract(&outcome, "cancelled", "cancelled", "llm_gate_cancelled");
         assert_eq!(outcome.provider_calls, 0);
+    }
+
+    /// Every terminal event must stay the only terminal event and disclose a
+    /// failed terminal ledger write in its own text; the durable row must NOT
+    /// look like a terminal closure when the write failed.
+    fn assert_terminal_discloses_ledger_failure(
+        outcome: &SpawnedLifecycleOutcome,
+        kind: &str,
+        payload_key: &str,
+        expected_text: &str,
+    ) {
+        assert_eq!(
+            outcome
+                .events
+                .iter()
+                .filter(|event| matches!(event.kind.as_str(), "done" | "error" | "cancelled"))
+                .count(),
+            1,
+            "the spawned lifecycle must emit exactly one terminal event"
+        );
+        let terminal = outcome
+            .events
+            .iter()
+            .find(|event| event.kind == kind)
+            .unwrap_or_else(|| panic!("no {kind} terminal event: {:?}", outcome.events));
+        let body = terminal.payload[payload_key].as_str().unwrap_or_default();
+        assert!(
+            body.contains(expected_text),
+            "terminal text {body:?} must keep the original reason {expected_text:?}"
+        );
+        assert!(
+            body.contains("terminal_ledger_persist_failed"),
+            "terminal text {body:?} must disclose the ledger failure"
+        );
+        assert_eq!(
+            outcome.status, "running",
+            "a failed terminal write must not be readable as a terminal closure"
+        );
+        assert!(outcome.terminal_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_gpu_gate_cancel_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            false,
+            false,
+            Some("GPU gate"),
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "cancelled",
+            "reason",
+            "Chat cancelled before acquiring GPU gate",
+        );
+        assert_eq!(outcome.provider_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_llm_gate_cancel_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            false,
+            false,
+            Some("LLM gate"),
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "cancelled",
+            "reason",
+            "Chat cancelled before acquiring LLM gate",
+        );
+        assert_eq!(outcome.provider_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_panic_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::Panics,
+            false,
+            false,
+            None,
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "error",
+            "error",
+            "scripted lifecycle panic",
+        );
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_assistant_persist_failure_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            true,
+            false,
+            None,
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "error",
+            "error",
+            "Assistant message persistence failed",
+        );
     }
 
     #[tokio::test]
@@ -5870,5 +6240,278 @@ mod tests {
                     .as_str()
                     .is_some_and(|error| error.contains("scripted lifecycle panic"))
         }));
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_terminal_ledger_failure_is_disclosed_and_not_a_false_closure() {
+        let data_dir = tempfile::tempdir().expect("temporary state directory");
+        let state = AppState::initialize_for_test(data_dir.path()).expect("test app state");
+        let notebook_id = "notebook-ledger";
+        let conversation_id = "conversation-ledger";
+        let message_id = "assistant-ledger";
+        let attempt_id = "attempt-ledger";
+        let notebook_dir = data_dir.path().join("notebooks").join(notebook_id);
+        std::fs::create_dir_all(&notebook_dir).expect("test notebook directory");
+        {
+            let app_db = state.app_db.lock().expect("app database lock");
+            app_db
+                .create_notebook(notebook_id, "Ledger test", &notebook_dir.to_string_lossy())
+                .expect("test notebook registration");
+        }
+        crate::db::notebook_db::NotebookDb::open(&notebook_dir.join("notebook.db"))
+            .expect("test notebook database");
+        state
+            .with_notebook_db_write(notebook_id, |db| db.create_conversation(conversation_id))
+            .expect("test conversation");
+        // Seed a REAL non-terminal "running" ledger row BEFORE the failure
+        // trigger is installed. Without this reference row the "no false
+        // terminal closure" assertion below would be vacuous: the trigger
+        // blocks every terminal write, so no row would exist at all and
+        // `assert_ne!(status, Some("error"))` could never fail.
+        //
+        // NOTE: this must NOT be wrapped in with_notebook_db_write — the
+        // production persist_chat_attempt_status takes that same pool write
+        // lock, and nesting them deadlocks the pool.
+        persist_chat_attempt_status(
+            &state,
+            notebook_id,
+            conversation_id,
+            attempt_id,
+            message_id,
+            Some("user-ledger"),
+            Some("ollama"),
+            Some("scripted-model"),
+            "running",
+            Some("streaming"),
+            None,
+            None,
+            None,
+            false,
+        )
+        .expect("seed the running chat attempt ledger row");
+        let seeded_status: Option<String> = state
+            .with_notebook_db(notebook_id, |db| {
+                Ok(db
+                    .conn()
+                    .query_row(
+                        "SELECT status FROM chat_attempts WHERE attempt_id = ?1",
+                        [attempt_id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok())
+            })
+            .expect("seeded ledger row read");
+        assert_eq!(
+            seeded_status.as_deref(),
+            Some("running"),
+            "the seeded non-terminal ledger row must exist before the failure is injected"
+        );
+
+        // Make the durable terminal status write FAIL for real. The production
+        // write is `INSERT ... ON CONFLICT(attempt_id) DO UPDATE`, so with a
+        // seeded row it takes the UPDATE path. The trigger must therefore fire
+        // on BOTH INSERT and UPDATE, and it must target the terminal write
+        // specifically (a non-"running" status) rather than every write.
+        state
+            .with_notebook_db_write(notebook_id, |db| {
+                Ok(db.conn().execute_batch(
+                    "CREATE TRIGGER reject_terminal_ledger_insert
+                     BEFORE INSERT ON chat_attempts
+                     WHEN NEW.attempt_id = 'attempt-ledger' AND NEW.status <> 'running'
+                     BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;
+                     CREATE TRIGGER reject_terminal_ledger_update
+                     BEFORE UPDATE ON chat_attempts
+                     WHEN NEW.attempt_id = 'attempt-ledger' AND NEW.status <> 'running'
+                     BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;",
+                )?)
+            })
+            .expect("install terminal ledger failure trigger");
+        state.set_active_notebook(Some(notebook_id.to_string()), Some(11));
+        let active_chat_attempt = state
+            .register_active_chat_attempt(notebook_id, conversation_id, attempt_id, message_id)
+            .expect("active test attempt");
+        let app = tauri::test::mock_app();
+        app.manage(state);
+        let gate_state = app.state::<AppState>();
+        let initial_gpu_permits = gate_state.gpu_gate.available_permits();
+        let initial_llm_permits = gate_state.llm_gate.available_permits();
+        let trace = Arc::new(Mutex::new(new_chat_attempt_trace(
+            notebook_id,
+            conversation_id,
+            message_id,
+            "scripted-model",
+            None,
+            None,
+            Some("none".to_string()),
+        )));
+        let retrieval_decision = RetrievalCapabilityDecisionV1 {
+            requested_backend: MEMORY_BACKEND_GLOSS_LOCAL.to_string(),
+            effective_backend: MEMORY_BACKEND_GLOSS_LOCAL.to_string(),
+            decision_reason: None,
+            decision_reason_code: None,
+            build_feature_available: cfg!(feature = "semantic-memory-backend"),
+            runtime_enabled: false,
+            projection_ready: true,
+            dense_ready: false,
+            fallback_allowed: true,
+            degraded: false,
+        };
+        let evidence_for_message = ChatEvidenceDisclosure {
+            backend_requested: MEMORY_BACKEND_GLOSS_LOCAL.to_string(),
+            backend_used: MEMORY_BACKEND_GLOSS_LOCAL.to_string(),
+            retrieval_mode: MEMORY_BACKEND_GLOSS_LOCAL.to_string(),
+            fallback_used: false,
+            fallback_reason: None,
+            fallback_reason_code: None,
+            degradation_markers: Vec::new(),
+            source_scope_mode: "none".to_string(),
+            requested_source_ids: Vec::new(),
+            selected_source_ids: Vec::new(),
+            effective_source_ids: Vec::new(),
+            invalid_source_ids: Vec::new(),
+            excluded_source_ids: Vec::new(),
+            invalid_source_count: 0,
+            effective_source_count: 0,
+            excluded_source_count: 0,
+            context_passage_count: 0,
+            citation_valid_count: 0,
+            citation_invalid_count: 0,
+            citation_anchors: Vec::new(),
+            citation_filter_reasons: Vec::new(),
+            omitted_candidate_count: 0,
+            source_scope_preserved: true,
+            index_status: "scope-none".to_string(),
+            link_status: "gloss-local".to_string(),
+            receipt_id: "operation-receipt-1".to_string(),
+            context_digest: source_context_digest(&[]),
+            source_context_digest: source_context_digest(&[]),
+            prompt_digest: None,
+            semantic_memory_receipt_id: None,
+            candidate_backend: None,
+            turbo_quant_generation_id: None,
+            vector_artifact_manifest_digest: None,
+            exact_rerank: None,
+            exact_rerank_count: None,
+            approximate_candidate_count: None,
+            semantic_memory_fallback_reason: None,
+            retrieval_outcome: None,
+            retrieval_capability_decision: retrieval_decision.clone(),
+            semantic_memory_runtime_truth: SemanticMemoryRuntimeTruthV1 {
+                schema: "SemanticMemoryRuntimeTruthV1".to_string(),
+                receipt_id: "runtime-truth-1".to_string(),
+                build: serde_json::json!({}),
+                settings: serde_json::json!({}),
+                projection: serde_json::json!({}),
+                turbo_quant: serde_json::json!({}),
+                decision: retrieval_decision,
+            },
+            decoding_settings_receipt: None,
+            prompt_receipt: None,
+            generation_receipt: None,
+            prompt_budget_receipt: None,
+        };
+        let provider_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let job = SpawnedChatAttempt {
+            handle: app.handle().clone(),
+            active_chat_attempt,
+            provider: Box::new(ScriptedLifecycleProvider {
+                mode: ScriptedLifecycleMode::ProviderReturnsError,
+                first_token_sent: None,
+                calls: Some(Arc::clone(&provider_calls)),
+            }),
+            terminal: ChatTerminalEmitter::new(
+                app.handle().clone(),
+                notebook_id,
+                conversation_id,
+                message_id,
+            ),
+            notebook_id: notebook_id.to_string(),
+            conversation_id: conversation_id.to_string(),
+            message_id: message_id.to_string(),
+            query: "hello".to_string(),
+            model: "scripted-model".to_string(),
+            history: Vec::new(),
+            custom_goal: None,
+            style: "default".to_string(),
+            response_length: "default".to_string(),
+            source_scope: SourceScope::None.resolve(&[]),
+            source_context: Vec::new(),
+            model_context_window: None,
+            evidence_for_message,
+            epoch: 11,
+            attempt_id: attempt_id.to_string(),
+            user_message_id: "user-ledger".to_string(),
+            provider_name: "ollama".to_string(),
+            operation_receipt_id: "operation-receipt-1".to_string(),
+            attempt_trace: Arc::clone(&trace),
+            trace_data_dir: data_dir.path().to_path_buf(),
+            phase_timeouts: providers::LlmPhaseTimeouts {
+                provider_start: Duration::from_millis(100),
+                first_token: Duration::from_millis(100),
+                stream_idle: Duration::from_millis(100),
+            },
+        };
+
+        job.run_with_panic_boundary().await;
+
+        assert_eq!(gate_state.gpu_gate.available_permits(), initial_gpu_permits);
+        assert_eq!(gate_state.llm_gate.available_permits(), initial_llm_permits);
+
+        let events = gate_state.chat_events_since(notebook_id, conversation_id, None);
+        let terminal_events: Vec<_> = events
+            .iter()
+            .filter(|event| matches!(event.kind.as_str(), "done" | "error" | "cancelled"))
+            .collect();
+        assert_eq!(
+            terminal_events.len(),
+            1,
+            "exactly one terminal event must be emitted even when the ledger write fails"
+        );
+        assert_eq!(terminal_events[0].kind, "error");
+        let terminal_payload = terminal_events[0].payload.to_string();
+        assert!(
+            terminal_payload.contains("terminal_ledger_persist_failed"),
+            "the emitted terminal event must disclose that the durable ledger write failed: {terminal_payload}"
+        );
+
+        // The durable attempt row must NOT be represented as a terminal closure.
+        // The row was seeded as "running" above, so this assertion has a real
+        // reference: it proves the failed terminal write did not overwrite the
+        // attempt with a terminal "error" closure.
+        let ledger_status: Option<String> = gate_state
+            .with_notebook_db(notebook_id, |db| {
+                Ok(db
+                    .conn()
+                    .query_row(
+                        "SELECT status FROM chat_attempts WHERE attempt_id = ?1",
+                        [attempt_id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .ok())
+            })
+            .expect("terminal chat attempt ledger read");
+        assert!(
+            ledger_status.is_some(),
+            "the seeded attempt row must still exist after the failed terminal write"
+        );
+        assert_ne!(
+            ledger_status.as_deref(),
+            Some("error"),
+            "a failed ledger write must not leave a terminal 'error' closure row"
+        );
+        assert_eq!(
+            ledger_status.as_deref(),
+            Some("running"),
+            "the attempt row must still carry its non-terminal status, proving the failed \
+             terminal write did not overwrite it with a terminal closure"
+        );
+
+        // The attempt trace must disclose the failure too.
+        let trace_snapshot = trace.lock().expect("attempt trace lock").clone();
+        let trace_error = trace_snapshot.error.unwrap_or_default();
+        assert!(
+            trace_error.contains("terminal_ledger_persist_failed"),
+            "the attempt trace must disclose the failed ledger write: {trace_error}"
+        );
     }
 }

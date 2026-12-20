@@ -29,9 +29,12 @@
     "installer-smoke": "python3 validation/gloss_installer_smoke_gate.py --repo . --build"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.11.1",
-    "@tauri-apps/plugin-dialog": "2.7.2",
-    "@tauri-apps/plugin-fs": "2.5.1",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource/instrument-serif": "^5.3.1",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "@types/d3-force": "^3.0.10",
     "cmdk": "^1.0.0",
     "d3-force": "^3.0.0",
@@ -43,8 +46,9 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4",
-    "@tauri-apps/cli": "2.11.4",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^4.6.0",

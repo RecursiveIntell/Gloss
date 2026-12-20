@@ -23,5 +23,10 @@ fi
 # Official AppImage extraction mode runs bundler tools without a FUSE mount.
 # https://docs.appimage.org/user-guide/troubleshooting/fuse.html
 export APPIMAGE_EXTRACT_AND_RUN=1
+# linuxdeploy's default excludelist does not cover libwayland-client, so a
+# bundled Wayland client can conflict with the host's graphics stack and
+# prevent WebKit from creating an EGL display. Let the host supply the
+# matching client library (tauri-apps/tauri#15665, #15976).
+export LINUXDEPLOY_EXCLUDED_LIBRARIES="libwayland-client.so*"
 exec npm exec -- tauri build --ci --no-sign --bundles appimage \
   --features semantic-memory-turbo-quant -- --locked

@@ -11,10 +11,25 @@ semantic-memory = { version = "=0.5.15", features = ["turbo-quant-codec"] }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-rusqlite = { version = "=0.32.1", features = ["bundled"] }
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
 reqwest = { version = "0.13", features = ["json", "stream", "rustls"] }
 
 [build-dependencies]
 toml = "0.8"
+serde_json = "1"
+sha2 = "0.10"
 
 [workspace]
+
+# Same advisory-remediation patches as the root workspace (see
+# src-tauri/patched-crates/PATCHES.md); required so this --locked harness
+# resolves the identical graph.
+[patch.crates-io]
+agent-queue = { path = "../../src-tauri/patched-crates/agent-queue" }
+bitemporal-runtime = { path = "../../src-tauri/patched-crates/bitemporal-runtime" }
+forge-memory-bridge = { path = "../../src-tauri/patched-crates/forge-memory-bridge" }
+quant-governor = { path = "../../src-tauri/patched-crates/quant-governor" }
+scr-runtime-compression = { path = "../../src-tauri/patched-crates/scr-runtime-compression" }
+semantic-memory = { path = "../../src-tauri/patched-crates/semantic-memory" }
+semantic-memory-forge = { path = "../../src-tauri/patched-crates/semantic-memory-forge" }
+stack-ids = { path = "../../src-tauri/patched-crates/stack-ids" }

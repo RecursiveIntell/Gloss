@@ -1400,9 +1400,12 @@ mod tests {
             .unwrap();
         println!(
             "SQLITE_RUNTIME {}",
-            serde_json::json!({"version":version,"source_id":source_id,"compile_options":options,"rusqlite":"0.32.1","libsqlite3_sys":"0.30.1"})
+            serde_json::json!({"version":version,"source_id":source_id,"compile_options":options,"rusqlite":"0.41.1","libsqlite3_sys":"0.39.1"})
         );
-        assert_eq!(version, "3.46.0");
+        // RUSTSEC-2026-0459 / CVE-2026-119375: bundled SQLite before 3.54.0
+        // can return uninitialized page-cache memory for a crafted -wal file.
+        // libsqlite3-sys 0.39.1 bundles 3.54.1.
+        assert_eq!(version, "3.54.1");
         assert!(options.iter().any(|v| v == "ENABLE_FTS5"));
     }
 

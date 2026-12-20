@@ -1,8 +1,7 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNotebookStore } from "../../stores/notebookStore";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { BookOpen, Plus, Trash2, Settings, Pencil, Save, X, Download, Upload, Loader2 } from "lucide-react";
-import { SettingsDialog } from "../settings/SettingsDialog";
+import { BookOpen, Plus, Trash2, Settings, Pencil, Check, X, Download, Upload, Loader2, Search } from "lucide-react";
 import * as api from "../../lib/tauri";
 import { useToastStore } from "../../stores/toastStore";
 
@@ -13,7 +12,9 @@ function portableDefaultName(name: string): string {
   return `${safe || "notebook"}.glosspkg.tar.gz`;
 }
 
-export function NotebookSidebar() {
+const SEARCH_THRESHOLD = 6;
+
+export function NotebookSidebar({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const notebooks = useNotebookStore((s: NotebookStoreState) => s.notebooks);
   const activeNotebookId = useNotebookStore((s: NotebookStoreState) => s.activeNotebookId);
   const setActive = useNotebookStore((s: NotebookStoreState) => s.setActive);
@@ -26,7 +27,6 @@ export function NotebookSidebar() {
   const addToast = useToastStore((s) => s.addToast);
   const [newName, setNewName] = useState("");
   const [showCreate, setShowCreate] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const [editingNotebookId, setEditingNotebookId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [portableBusy, setPortableBusy] = useState<"export" | "import" | null>(null);
@@ -34,7 +34,13 @@ export function NotebookSidebar() {
   const [mutation, setMutation] = useState<"create" | "rename" | "delete" | null>(null);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [deleteConfirmationId, setDeleteConfirmationId] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
   const busy = mutation !== null || portableBusy !== null || activationStatus === "pending";
+
+  const visibleNotebooks = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    return needle ? notebooks.filter((nb) => nb.name.toLowerCase().includes(needle)) : notebooks;
+  }, [filter, notebooks]);
 
   const handleCreate = async () => {
     if (!newName.trim() || mutationPending.current || portableBusy || activationStatus === "pending") return;
@@ -176,12 +182,12 @@ export function NotebookSidebar() {
   };
 
   return (
-    <div className="gloss-panel flex h-full w-56 shrink-0 flex-col border-r border-border">
-      <div className="gloss-panel-header flex items-center justify-between p-3">
-        <div>
-          <h1 className="gloss-serif text-[17px] text-text">Notebooks</h1>
-          <p className="gloss-mono text-[10px] uppercase tracking-[0.03em] text-text-muted">
-            Local library
+    <nav aria-label="Notebooks" className="gloss-panel flex h-full w-60 shrink-0 flex-col border-r border-border">
+      <div className="gloss-panel-header flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <div className="min-w-0">
+          <h1 className="gloss-serif text-[19px] leading-tight text-text">Notebooks</h1>
+          <p className="gloss-eyebrow mt-0.5">
+            {notebooks.length} local {notebooks.length === 1 ? "notebook" : "notebooks"}
           </p>
         </div>
         <button
@@ -189,18 +195,27 @@ export function NotebookSidebar() {
           disabled={busy}
           aria-label={showCreate ? "Close notebook draft" : "Create notebook"}
           aria-expanded={showCreate}
-          className="rounded border border-border p-1 text-text-secondary hover:bg-bg-tertiary hover:text-text"
+          className={`gloss-icon-btn ${showCreate ? "bg-bg-tertiary text-text" : ""}`}
           title="Create notebook"
         >
-          <Plus className="w-4 h-4" />
+          {showCreate ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
         </button>
       </div>
 
-      {(operationError || activationError) && <p role="alert" className="break-words border-b border-border px-3 py-2 text-xs text-error">{operationError || `Could not activate notebook: ${activationError}`}</p>}
-      {mutation && <p role="status" className="px-3 py-2 text-xs text-text-muted">{mutation === "create" ? "Creating notebook…" : mutation === "rename" ? "Saving notebook name…" : "Deleting notebook…"}</p>}
+      {(operationError || activationError) && (
+        <p role="alert" className="gloss-callout gloss-callout-bad mx-2 mt-2 break-words">
+          {operationError || `Could not activate notebook: ${activationError}`}
+        </p>
+      )}
+      {mutation && (
+        <p role="status" className="flex items-center gap-2 px-3.5 py-2 text-xs text-text-muted">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          {mutation === "create" ? "Creating notebook…" : mutation === "rename" ? "Saving notebook name…" : "Deleting notebook…"}
+        </p>
+      )}
 
       {showCreate && (
-        <div className="border-b border-border p-2">
+        <div className="gloss-rise border-b border-border p-2.5">
           <input
             type="text"
             value={newName}
@@ -210,178 +225,211 @@ export function NotebookSidebar() {
               if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                 e.preventDefault();
                 void handleCreate();
+              } else if (e.key === "Escape") {
+                setShowCreate(false);
               }
             }}
-            placeholder="Notebook name..."
-            className="w-full rounded border border-border bg-bg-tertiary px-2 py-1 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
+            placeholder="Notebook name…"
+            className="gloss-input w-full"
             aria-label="New notebook name"
             autoFocus
           />
           <button onClick={() => void handleCreate()} disabled={busy || !newName.trim()}
-            className="mt-2 w-full rounded bg-accent px-2 py-1 text-xs text-white disabled:opacity-50">
+            className="gloss-btn gloss-btn-primary mt-2 w-full">
             {mutation === "create" ? "Creating…" : "Create notebook"}
           </button>
         </div>
       )}
 
-      <div className="relative flex-1 overflow-y-auto p-1.5">
-        {/* D14 — "Switching notebook..." overlay during activation. The
-            activationStatus flag is set to 'pending' in setActive() and
-            cleared to 'confirmed' once the backend confirms. While pending,
-            a backdrop-blur overlay prevents misclicks and shows a spinner. */}
+      {notebooks.length >= SEARCH_THRESHOLD && (
+        <div className="relative px-2.5 pt-2.5">
+          <Search className="pointer-events-none absolute left-5 top-1/2 mt-[5px] h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") setFilter(""); }}
+            placeholder="Find notebook"
+            aria-label="Find notebook"
+            className="gloss-input w-full pl-8"
+          />
+        </div>
+      )}
+
+      <div className="relative flex-1 overflow-y-auto p-2">
+        {/* "Switching notebook…" overlay during activation. activationStatus is
+            'pending' from setActive() until the backend confirms; the overlay
+            prevents misclicks against a notebook that is not yet active. */}
         {activationStatus === "pending" && (
           <div
-            className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-black/40 backdrop-blur-sm"
+            className="pointer-events-auto absolute inset-0 z-10 flex items-center justify-center bg-bg/60 backdrop-blur-sm"
             data-testid="notebook-switch-overlay"
           >
-            <div className="flex items-center gap-2 rounded border border-border bg-bg-secondary px-3 py-2 text-xs text-text">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <div className="gloss-card flex items-center gap-2 px-3 py-2 text-xs text-text">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
               <span>Switching notebook…</span>
             </div>
           </div>
         )}
-        {notebooks.map((nb) => (
-          <div
-            key={nb.id}
-            className={`group rounded px-2 py-1.5 text-sm ${
-              activeNotebookId === nb.id
-                ? "border border-accent/35 bg-accent/15 text-accent"
-                : "border border-transparent text-text-secondary hover:bg-bg-tertiary hover:text-text"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 shrink-0" />
-            {editingNotebookId === nb.id ? (
-              <input
-                type="text"
-                value={editingName}
-                disabled={busy}
-                aria-label={`Rename notebook ${nb.name}`}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => setEditingName(e.target.value)}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                    e.preventDefault();
-                    void handleRename(nb.id);
-                  } else if (e.key === "Escape") {
-                    cancelRename();
-                  }
-                }}
-                className="min-w-0 flex-1 rounded border border-border bg-bg-tertiary px-1.5 py-0.5 text-xs text-text focus:border-accent focus:outline-none"
-                autoFocus
-              />
-            ) : (
-              <button className="min-w-0 flex-1 truncate text-left disabled:opacity-50" disabled={busy}
-                aria-current={activeNotebookId === nb.id ? "page" : undefined}
-                onClick={() => void handleActivate(nb.id)}>{nb.name}</button>
-            )}
-            <span className="gloss-mono text-[10px] text-text-muted">{nb.source_count}</span>
-            {editingNotebookId === nb.id ? (
-              <>
-                <button
-                  onClick={(e) => { e.stopPropagation(); void handleRename(nb.id); }}
-                  disabled={busy || !editingName.trim()}
-                  aria-label={`Save notebook name ${nb.name}`}
-                  className="rounded p-0.5 text-text-muted hover:bg-accent/20 hover:text-accent"
-                  title="Save name"
-                >
-                  <Save className="w-3 h-3" />
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); cancelRename(); }}
+        <ul className="space-y-0.5">
+          {visibleNotebooks.map((nb) => {
+            const active = activeNotebookId === nb.id;
+            const editing = editingNotebookId === nb.id;
+            return (
+              <li
+                key={nb.id}
+                className={`group relative rounded-[var(--radius-md)] border transition-colors ${
+                  active
+                    ? "border-accent/35 bg-accent/12 text-text"
+                    : "border-transparent text-text-secondary hover:bg-bg-tertiary hover:text-text"
+                }`}
+              >
+                {active && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-accent" />}
+                <div className="flex items-center gap-2 py-1.5 pl-2.5 pr-1.5">
+                  <BookOpen className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-text-muted"}`} />
+                  {editing ? (
+                    <input
+                      type="text"
+                      value={editingName}
+                      disabled={busy}
+                      aria-label={`Rename notebook ${nb.name}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setEditingName(e.target.value)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                          e.preventDefault();
+                          void handleRename(nb.id);
+                        } else if (e.key === "Escape") {
+                          cancelRename();
+                        }
+                      }}
+                      className="gloss-input h-7 min-w-0 flex-1 px-2"
+                      autoFocus
+                    />
+                  ) : (
+                    <button className="min-w-0 flex-1 truncate py-0.5 text-left text-[13px] font-medium disabled:opacity-50" disabled={busy}
+                      aria-current={active ? "page" : undefined}
+                      title={nb.name}
+                      onClick={() => void handleActivate(nb.id)}
+                      onDoubleClick={() => startRename(nb.id, nb.name)}>{nb.name}</button>
+                  )}
+                  {editing ? (
+                    <>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); void handleRename(nb.id); }}
+                        disabled={busy || !editingName.trim()}
+                        aria-label={`Save notebook name ${nb.name}`}
+                        className="gloss-icon-btn h-6 w-6 hover:text-accent"
+                        title="Save name"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); cancelRename(); }}
+                        disabled={busy}
+                        aria-label="Cancel notebook rename"
+                        className="gloss-icon-btn h-6 w-6"
+                        title="Cancel rename"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className={`gloss-mono min-w-[1.25rem] text-right text-[10.5px] ${active ? "text-accent/80" : "text-text-muted"}`}
+                        title={`${nb.source_count} sources`}>
+                        {nb.source_count}
+                      </span>
+                      <span className={`flex items-center transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${active ? "opacity-70" : "opacity-0"}`}>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); startRename(nb.id, nb.name); }}
+                          disabled={busy || editingNotebookId !== null}
+                          aria-label={`Rename notebook ${nb.name}`}
+                          className="gloss-icon-btn h-6 w-6"
+                          title="Rename notebook"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          onClick={() => { setOperationError(null); setDeleteConfirmationId(nb.id); }}
+                          disabled={busy || editingNotebookId !== null}
+                          aria-label={`Delete notebook ${nb.name}`}
+                          aria-expanded={deleteConfirmationId === nb.id}
+                          className="gloss-icon-btn h-6 w-6 hover:!bg-error/15 hover:!text-error"
+                          title="Delete notebook"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </span>
+                    </>
+                  )}
+                </div>
+                {deleteConfirmationId === nb.id && <div className="px-2 pb-2"><NotebookDeleteConfirmation name={nb.name} sourceCount={nb.source_count}
+                  pending={mutation === "delete"}
                   disabled={busy}
-                  aria-label="Cancel notebook rename"
-                  className="rounded p-0.5 text-text-muted hover:bg-bg-tertiary hover:text-text"
-                  title="Cancel rename"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  onClick={(e) => { e.stopPropagation(); startRename(nb.id, nb.name); }}
-                  disabled={busy || editingNotebookId !== null}
-                  aria-label={`Rename notebook ${nb.name}`}
-                  className="rounded p-0.5 text-text-muted hover:bg-bg-tertiary hover:text-text disabled:opacity-50"
-                  title="Rename notebook"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-                <button
-                  onClick={() => { setOperationError(null); setDeleteConfirmationId(nb.id); }}
-                  disabled={busy || editingNotebookId !== null}
-                  aria-label={`Delete notebook ${nb.name}`}
-                  aria-expanded={deleteConfirmationId === nb.id}
-                  className="rounded p-0.5 text-text-muted hover:bg-error/20 hover:text-error disabled:opacity-50"
-                  title="Delete notebook"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </>
-            )}
-            </div>
-            {deleteConfirmationId === nb.id && <NotebookDeleteConfirmation name={nb.name} sourceCount={nb.source_count}
-              pending={mutation === "delete"}
-              disabled={busy}
-              onCancel={() => { if (!mutationPending.current) setDeleteConfirmationId(null); }}
-              onConfirm={() => void handleDelete(nb.id)} />}
-          </div>
-        ))}
+                  onCancel={() => { if (!mutationPending.current) setDeleteConfirmationId(null); }}
+                  onConfirm={() => void handleDelete(nb.id)} /></div>}
+              </li>
+            );
+          })}
+        </ul>
 
         {notebooks.length === 0 && (
-          <p className="mt-4 px-2 text-center text-xs text-text-muted">
-            No notebooks yet. Click + to create one.
-          </p>
+          <div className="mt-6 px-3 text-center">
+            <p className="text-[13px] text-text-secondary">No notebooks yet</p>
+            <p className="mt-1 text-xs text-text-muted">Create one with the + button above.</p>
+          </div>
+        )}
+        {notebooks.length > 0 && visibleNotebooks.length === 0 && (
+          <p className="mt-4 px-2 text-center text-xs text-text-muted">No notebook matches “{filter}”.</p>
         )}
       </div>
 
-      {/* Settings footer */}
+      {/* Library footer */}
       <div className="border-t border-border p-2">
         <div className="mb-1 grid grid-cols-2 gap-1">
           <button
             onClick={() => void handleImportNotebook()}
             disabled={busy}
-            className="flex items-center justify-center rounded border border-transparent px-2 py-1.5 text-text-secondary hover:border-border hover:bg-bg-tertiary hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-btn gloss-btn-ghost gloss-btn-sm"
             title="Import notebook package"
           >
-            <Upload className="w-4 h-4" />
+            {portableBusy === "import" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            <span>Import</span>
           </button>
           <button
             onClick={() => void handleExportNotebook()}
             disabled={!activeNotebookId || busy}
-            className="flex items-center justify-center rounded border border-transparent px-2 py-1.5 text-text-secondary hover:border-border hover:bg-bg-tertiary hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+            className="gloss-btn gloss-btn-ghost gloss-btn-sm"
             title="Export active notebook"
           >
-            <Download className="w-4 h-4" />
+            {portableBusy === "export" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            <span>Export</span>
           </button>
         </div>
         <button
-          onClick={() => setShowSettings(true)}
-          className="flex w-full items-center gap-2 rounded border border-transparent px-2 py-1.5 text-sm text-text-secondary hover:border-border hover:bg-bg-tertiary hover:text-text"
+          onClick={() => onOpenSettings?.()}
+          className="flex w-full items-center gap-2 rounded-[var(--radius-md)] px-2.5 py-1.5 text-[13px] text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text"
         >
-          <Settings className="w-4 h-4" />
+          <Settings className="h-4 w-4" />
           <span>Settings</span>
         </button>
       </div>
-
-      <SettingsDialog open={showSettings} onClose={() => setShowSettings(false)} />
-    </div>
+    </nav>
   );
 }
 
 export function NotebookDeleteConfirmation({ name, sourceCount, pending, disabled = pending, onCancel, onConfirm }: {
   name: string; sourceCount: number; pending: boolean; disabled?: boolean; onCancel: () => void; onConfirm: () => void;
 }) {
-  return <div role="group" aria-label={`Confirm deletion of notebook ${name}`} className="mt-2 space-y-2 rounded border border-error/40 bg-error/5 p-2"
+  return <div role="group" aria-label={`Confirm deletion of notebook ${name}`} className="gloss-rise mt-1 space-y-2 rounded-[var(--radius-md)] border border-error/40 bg-error/8 p-2.5"
     onKeyDown={(event) => { if (event.key === "Escape" && !disabled) { event.preventDefault(); onCancel(); } }}>
-    <p className="break-words text-xs text-text-secondary">Delete “{name}” and its {sourceCount} sources, chats and notes? It will leave this list. Data is retained in a local recovery folder; export first for a portable backup.</p>
+    <p className="break-words text-xs leading-relaxed text-text-secondary">Delete “{name}” and its {sourceCount} sources, chats and notes? It will leave this list. Data is retained in a local recovery folder; export first for a portable backup.</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={onCancel} disabled={disabled} autoFocus aria-label="Cancel notebook deletion"
-        className="rounded border border-border px-2 py-1 text-xs text-text-secondary disabled:opacity-50">Cancel</button>
+        className="gloss-btn gloss-btn-sm">Cancel</button>
       <button type="button" onClick={onConfirm} disabled={disabled} aria-label={`Confirm delete notebook ${name}`}
-        className="rounded border border-error/40 px-2 py-1 text-xs text-error disabled:opacity-50">{pending ? "Deleting…" : "Delete notebook"}</button>
+        className="gloss-btn gloss-btn-sm border-error/45 text-error hover:!bg-error/15">{pending ? "Deleting…" : "Delete notebook"}</button>
     </div>
   </div>;
 }

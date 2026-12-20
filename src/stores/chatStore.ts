@@ -293,6 +293,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         responseLength !== 'default' ? responseLength : undefined,
         historyBeforeUserMessageId, userMsg.id,
       );
+      // Accepted sends have persisted conversation metadata. Refresh the
+      // notebook-scoped list without mutating the stream or active selection.
+      if (messageId === assistantMessageId) void get().loadConversations(notebookId);
       // Done/error may arrive before the invoke acknowledgement, or a newer
       // stream may already own the store. Neither case permits late mutation.
       if (!ownsRequest()) return;
@@ -414,6 +417,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       streamingMessageId,
       streamingNotebookId,
       pendingMessageIds,
+      streamingContent,
     } = get();
     // Terminal event: MUST be processed even after a notebook switch so the
     // frontend exits streaming state. But an old notebook's assistant text must
@@ -429,6 +433,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       pendingMessageIds[messageId];
     if (!accepted) return;
     set((state) => ({
+      messages: streamingContent
+        ? state.messages.map((message) => message.id === messageId ? { ...message, content: streamingContent } : message)
+        : state.messages,
       pendingEvidence: Object.fromEntries(
         Object.entries(state.pendingEvidence).filter(([id]) => id !== messageId)
       ),

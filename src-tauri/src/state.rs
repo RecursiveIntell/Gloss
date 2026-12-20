@@ -631,7 +631,7 @@ impl AppState {
             conversation_id: conversation_id.to_string(),
             message_id: message_id.to_string(),
             payload,
-            recorded_at: chrono::Utc::now().to_rfc3339(),
+            recorded_at: crate::time_compat::now_rfc3339(),
         };
         if crate::chat_limits::serialized_bytes(&event)
             > crate::chat_limits::CHAT_STREAM_REPLAY_BYTES
@@ -1205,10 +1205,14 @@ impl AppState {
 
     /// Build a truthful local retrieval outcome. BM25/FTS5 always remains the
     /// stable baseline; native dense retrieval contributes only when available.
-    pub fn local_retrieval_outcome(
+    /// `query_variants` carries the SPEC §7.1 multi-angle rewrite variants; the
+    /// original query is always the first variant and scope filtering is applied
+    /// identically to every variant.
+    pub fn local_retrieval_outcome_with_query_variants(
         &self,
         notebook_id: &str,
         query: &str,
+        query_variants: &[String],
         scope: &ResolvedSourceScope,
         top_k: usize,
         trace_ref: String,
@@ -1260,8 +1264,9 @@ impl AppState {
             } else { dense_block_reason.clone() };
             let indices_guard = self.hnsw_indices.lock().map_err(|e| GlossError::Other(e.to_string()))?;
             let index = indices_guard.get(notebook_id);
-            hybrid_search::local_retrieval_outcome_with_query(
+            hybrid_search::local_retrieval_outcome_with_query_variants(
                 query,
+                query_variants,
                 nb_db,
                 embedder.as_deref().filter(|_| cached_query_embedding.is_some()),
                 index,
@@ -1323,7 +1328,7 @@ pub struct ActiveCounterGuard {
 impl ActiveCounterGuard {
     pub fn new(counter: &Arc<AtomicU32>, label: &'static str) -> Self {
         let active = counter
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                 current.checked_add(1)
             })
             .is_ok();
@@ -1348,7 +1353,7 @@ impl Drop for ActiveCounterGuard {
         }
         if self
             .counter
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                 current.checked_sub(1)
             })
             .is_err()

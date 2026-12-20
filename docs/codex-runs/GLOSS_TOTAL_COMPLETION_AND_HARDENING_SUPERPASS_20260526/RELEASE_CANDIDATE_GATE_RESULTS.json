@@ -2,9 +2,9 @@
   "commands": [
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/validate_source_send_gate.py",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -13,9 +13,9 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/validate_frontend_event_routing.py",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -24,9 +24,9 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/validate_chat_terminal_contract.py",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -35,9 +35,9 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/validate_provider_lan_policy.py",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -46,9 +46,9 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/validate_release_receipt_consistency.py",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -57,10 +57,10 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_current_run_truth_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -69,34 +69,34 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_stale_pass_surface_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing cleanup manifest: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/STALE_PASS_CLEANUP_MANIFEST.json\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_package_scope_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"manifest\": \"docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/Gloss-generic-rust-next-codex-context-20260601T000000Z.manifest.json\",\n  \"top_level_violations_count\": 0,\n  \"top_level_violations\": [],\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": true,\n  \"manifest\": null,\n  \"failures\": [],\n  \"warnings\": [\n    \"no Gloss package manifest found (generated sidecar absent is clean)\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_semantic_memory_runtime_truth_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -105,10 +105,10 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_retrieval_decision_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -117,10 +117,10 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_generation_receipt_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -129,10 +129,10 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_prompt_receipt_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -141,10 +141,10 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_decoding_settings_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -153,22 +153,22 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_timeout_partial_continuation_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"TimeoutChangeReceiptV1 receipt missing for current run\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_inspector_dock_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
       "passed": true,
       "returncode": 0,
@@ -177,250 +177,250 @@
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_live_semantic_memory_smoke_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"LIVE_SEMANTIC_MEMORY_SMOKE_RECEIPT.json missing for current run\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_turboquant_runtime_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"TURBOQUANT_RUNTIME_RECEIPT.json missing for current run\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_security_egress_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"provider modules do not use sanitized provider_http_error helper\",\n    \"missing security egress receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/SECURITY_EGRESS_RECEIPT.json\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_fastembed_download_consent_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": [],\n  \"warnings\": [\n    \"historical FastEmbed consent receipt records the pre-repair default; current source migration is the active policy\"\n  ]\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing runtime default migration\",\n    \"missing native provider policy\",\n    \"missing cache/consent tests\",\n    \"missing FastEmbed consent receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/FASTEMBED_DOWNLOAD_CONSENT_RECEIPT.json\"\n  ],\n  \"warnings\": []\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_secret_store_permissions_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing secret-store permission receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/SECRET_STORE_PERMISSION_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_tool_invocation_receipt_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing tool invocation receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/TOOL_INVOCATION_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_path_redaction_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing path redaction receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/PATH_REDACTION_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_import_capability_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing import capability receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/IMPORT_CAPABILITY_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_document_extractors_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing document extractor receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/DOCUMENT_EXTRACTOR_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_legacy_office_extractors_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"legacy Office extractor binary unavailable on PATH: antiword\",\n    \"legacy Office extractor binary unavailable on PATH: xls2csv\",\n    \"legacy Office extractor binary unavailable on PATH: catppt\",\n    \"missing legacy Office receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/LEGACY_OFFICE_EXTRACTOR_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_audio_metadata_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing audio metadata receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/AUDIO_METADATA_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_audio_transcription_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing audio transcription receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/AUDIO_TRANSCRIPTION_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_url_import_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing URL source boundary marker: validate_url_dns_boundary\",\n    \"missing URL source boundary marker: is_disallowed_url_import_ip\",\n    \"missing URL import receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/URL_IMPORT_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_youtube_transcript_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing YouTube transcript receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/YOUTUBE_TRANSCRIPT_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_studio_artifacts_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing Studio artifacts receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/STUDIO_ARTIFACTS_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_db_doctor_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing DB doctor receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/DB_DOCTOR_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_failed_import_quarantine_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing failed import quarantine receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/FAILED_IMPORT_QUARANTINE_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_import_performance_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing import performance receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/IMPORT_PERFORMANCE_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_notebook_portability_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"failures\": []\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"failures\": [\n    \"missing notebook portability receipt: docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/NOTEBOOK_PORTABILITY_RECEIPT.json\"\n  ]\n}\n"
     },
     {
       "cmd": [
-        "/home/linuxbrew/.linuxbrew/opt/python@3.14/bin/python3.14",
+        "/home/sikmindz/.ares/runtime/releases/cee9f147c9c84c6c512adf96dcd3cad722a0e602/source/.venv/bin/python3",
         "validation/gloss_desktop_smoke_gate.py",
         "--repo",
-        "/home/sikmindz/Coding/Gloss"
+        "/home/sikmindz/work/gloss-overhaul-20261212"
       ],
-      "passed": true,
-      "returncode": 0,
+      "passed": false,
+      "returncode": 1,
       "stderr_tail": "",
-      "stdout_tail": "{\n  \"ok\": true,\n  \"run_id\": \"GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526\",\n  \"receipt\": \"/home/sikmindz/Coding/Gloss/docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/LIVE_DESKTOP_SMOKE_RECEIPT.json\",\n  \"release_grade\": false,\n  \"live_desktop_exercised\": false,\n  \"failures\": [],\n  \"warnings\": [\n    \"desktop GUI smoke is still not release-grade; receipt is an honest blocker\"\n  ]\n}\n"
+      "stdout_tail": "{\n  \"ok\": false,\n  \"run_id\": \"GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526\",\n  \"receipt\": \"/home/sikmindz/work/gloss-overhaul-20261212/docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/LIVE_DESKTOP_SMOKE_RECEIPT.json\",\n  \"release_grade\": false,\n  \"live_desktop_exercised\": false,\n  \"failures\": [\n    \"missing desktop smoke receipt: /home/sikmindz/work/gloss-overhaul-20261212/docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/LIVE_DESKTOP_SMOKE_RECEIPT.json\"\n  ],\n  \"warnings\": []\n}\n"
     }
   ],
   "live_desktop_release_grade": false,
   "public_claim_ready": false,
   "reason_release_ready_false": "release_ready=false: static gates may pass, but a live release-grade desktop smoke receipt is missing",
-  "recorded_utc": "2026-08-24T13:25:13.209274+00:00",
-  "release_candidate_gate_passed": true,
+  "recorded_utc": "2026-12-16T10:20:57.752401+00:00",
+  "release_candidate_gate_passed": false,
   "release_ready": false,
   "run_id": "GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526",
   "schema": "GlossReleaseCandidateGateV1"

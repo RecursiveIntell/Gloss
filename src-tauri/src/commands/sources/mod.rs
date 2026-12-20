@@ -46,6 +46,14 @@ pub async fn native_dense_rebuild(
     notebook_id: String,
     app_handle: tauri::AppHandle,
 ) -> Result<crate::ingestion::dense::NativeDenseRebuildReceipt, GlossError> {
+    native_dense_rebuild_inner(notebook_id, app_handle, None).await
+}
+
+async fn native_dense_rebuild_inner(
+    notebook_id: String,
+    app_handle: tauri::AppHandle,
+    retry_source: Option<String>,
+) -> Result<crate::ingestion::dense::NativeDenseRebuildReceipt, GlossError> {
     tokio::task::spawn_blocking(move || {
         let state = app_handle.state::<AppState>();
         // The worker owns both permits until it actually finishes, including
@@ -102,7 +110,7 @@ pub async fn native_dense_rebuild(
                     "Embedding configuration changed; retry required".into(),
                 ));
             }
-            crate::ingestion::dense::begin_dense_rebuild(&db, &metadata)?
+            crate::ingestion::dense::begin_dense_rebuild(&db, &metadata, retry_source.as_deref())?
         };
         let result = (|| {
             let candidate = rebuild.build(|chunks| {
@@ -3814,7 +3822,7 @@ pub async fn quarantine_failed_imports(
         quarantined_sources: quarantined,
         deleted_sources: 0,
         cancelled_queue_jobs: cancelled,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -3836,7 +3844,7 @@ pub async fn delete_failed_imports(
         quarantined_sources: 0,
         deleted_sources: failed_ids.len(),
         cancelled_queue_jobs: cancelled,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -3907,17 +3915,30 @@ async fn retry_source_ingestion_inner(
     // boundary before it can republish any chunk labels; otherwise every retry
     // repeats the same typed "explicit rebuild required" failure.
     if source_retry_needs_native_dense_rebuild(state, notebook_id, source_id)? {
-        let receipt = native_dense_rebuild(notebook_id.to_string(), app_handle.clone())
-            .await
-            .map_err(|error| {
-                retry_source_error(
-                    state,
-                    app_handle,
-                    notebook_id,
-                    source_id,
-                    format!("Native dense repair before source retry failed: {error}"),
+        let rebuild = native_dense_rebuild(notebook_id.to_string(), app_handle.clone()).await;
+        let rebuild = match rebuild {
+            // Full rebuild tried to embed legacy chunks before Retry could
+            // replace them. Publish only the other sources first, leaving
+            // this source failed until the normal import path embeds it.
+            Err(GlossError::EmbeddingInputTooLong) => {
+                native_dense_rebuild_inner(
+                    notebook_id.to_string(),
+                    app_handle.clone(),
+                    Some(source_id.to_string()),
                 )
-            })?;
+                .await
+            }
+            result => result,
+        };
+        let receipt = rebuild.map_err(|error| {
+            retry_source_error(
+                state,
+                app_handle,
+                notebook_id,
+                source_id,
+                format!("Native dense repair before source retry failed: {error}"),
+            )
+        })?;
         tracing::info!(
             notebook_id,
             source_id,
@@ -4088,6 +4109,14 @@ pub async fn retry_failed_imports(
     if embedding_failures_before > 0 {
         match native_dense_rebuild(notebook_id.clone(), app_handle.clone()).await {
             Ok(receipt) => recovered_by_dense_rebuild = receipt.sources_recovered,
+            Err(GlossError::EmbeddingInputTooLong) => {
+                // Per-source Retry below can replace the old chunking. Its
+                // outcomes are authoritative, not this intermediate error.
+                tracing::info!(
+                    notebook_id,
+                    "Retrying sources after a legacy chunk exceeded the embedding context"
+                );
+            }
             Err(error) => errors.push(RetryFailedSourceError {
                 source_id: "<native-dense-rebuild>".to_string(),
                 error: error.to_string(),
@@ -4149,7 +4178,7 @@ pub async fn retry_failed_imports(
         completed_sources,
         failed_sources,
         errors,
-        recorded_utc: chrono::Utc::now().to_rfc3339(),
+        recorded_utc: crate::time_compat::now_rfc3339(),
     })
 }
 
@@ -5026,7 +5055,13 @@ pub async fn semantic_memory_vector_artifact_status(
         let mut statement = db.conn().prepare(
             "SELECT c.source_id, COUNT(*) FROM chunks c JOIN sources s ON s.id = c.source_id GROUP BY c.source_id ORDER BY c.source_id"
         )?;
-        let source_ids = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, usize>(1)?)))?
+        let source_ids = statement.query_map([], |row| {
+            // COUNT(*) is a non-negative i64; rusqlite 0.41 has no usize FromSql.
+            let count = usize::try_from(row.get::<_, i64>(1)?).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Integer, Box::new(error))
+            })?;
+            Ok((row.get::<_, String>(0)?, count))
+        })?
             .collect::<Result<Vec<_>, _>>()?;
         let latest_probe = latest_retrieval_probe_turbo_proof(db.conn(), &notebook_id)?;
         let metadata = db.embedding_index_metadata(crate::db::notebook_db::SEMANTIC_MEMORY_INDEX_ID)?;

@@ -82,6 +82,7 @@
 //! }
 //! ```
 
+pub(crate) mod time_compat;
 // --- New payload layer ---
 pub mod backend;
 pub mod chain;

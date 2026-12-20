@@ -58,5 +58,13 @@
     "hnsw_test_status": "marked #[ignore] due to pre-existing usearch FFI SIGSEGV in static destructor",
     "audit_debris_removed": "105 MB of stale z.py root artifacts deleted"
   },
-  "notes": "Final close-pass 2026-06-01. All 5 AGENTS.md gates PASS. All 35 release candidate gates PASS. 150 cargo tests pass (1 ignored with reason: pre-existing usearch FFI SIGSEGV). 12 frontend contract tests pass. cargo fmt/clippy/check clean. npm build/test clean. AppImage rebuilt and verified (22MB ELF). Re-audit of 59 prior findings: 51 already fixed, 3 false-positive in original report, 3 actionably open (B-8, F-18, F-19) \u2014 B-8 and F-19 fixed this session, F-18 formally accepted. 105 MB of audit debris removed. Re-audit findings documented in HOSTILE_AUDIT_REVERIFICATION_20260601.md."
+  "notes": "Final close-pass 2026-06-01. All 5 AGENTS.md gates PASS. All 35 release candidate gates PASS. 150 cargo tests pass (1 ignored with reason: pre-existing usearch FFI SIGSEGV). 12 frontend contract tests pass. cargo fmt/clippy/check clean. npm build/test clean. AppImage rebuilt and verified (22MB ELF). Re-audit of 59 prior findings: 51 already fixed, 3 false-positive in original report, 3 actionably open (B-8, F-18, F-19) — B-8 and F-19 fixed this session, F-18 formally accepted. 105 MB of audit debris removed. Re-audit findings documented in HOSTILE_AUDIT_REVERIFICATION_20260601.md.",
+  "supersession": {
+    "historical": true,
+    "bound_commit": "d17a5f2",
+    "superseded_by": "docs/codex-runs/GLOSS_TOTAL_COMPLETION_AND_HARDENING_SUPERPASS_20260526/RELEASE_CANDIDATE_GATE_RESULTS.json",
+    "current_release_ready": false,
+    "superseded_at": "2026-12-16",
+    "note": "This receipt's release_ready: true is preserved as an immutable historical field. The superseding gate results record release_ready: false."
+  }
 }

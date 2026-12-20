@@ -86,7 +86,7 @@ impl BatchReceiptV1 {
             failed_calls: 0,
             total_duration_ms: 0,
             calls: Vec::new(),
-            recorded_at: chrono::Utc::now().to_rfc3339(),
+            recorded_at: crate::time_compat::now_rfc3339(),
         }
     }
 
@@ -115,7 +115,7 @@ impl BatchReceiptV1 {
             duration_ms: duration.as_millis(),
             success,
             error_message: error_message.map(str::to_string),
-            recorded_at: chrono::Utc::now().to_rfc3339(),
+            recorded_at: crate::time_compat::now_rfc3339(),
         };
         self.calls.push(call_receipt);
         self.total_calls += 1;
@@ -129,7 +129,7 @@ impl BatchReceiptV1 {
 
     /// Finalize the batch receipt, updating the recorded_at timestamp.
     pub fn finalize(&mut self) {
-        self.recorded_at = chrono::Utc::now().to_rfc3339();
+        self.recorded_at = crate::time_compat::now_rfc3339();
     }
 }
 
@@ -243,7 +243,7 @@ pub(crate) fn record_chat_attempt_trace<F>(
         }
         guard.events.push(ChatAttemptTraceEvent {
             phase: phase.to_string(),
-            recorded_at: chrono::Utc::now().to_rfc3339(),
+            recorded_at: crate::time_compat::now_rfc3339(),
             elapsed_ms: elapsed.map(|elapsed| elapsed.as_millis()),
             detail: detail.map(str::to_string),
             error: error.map(str::to_string),

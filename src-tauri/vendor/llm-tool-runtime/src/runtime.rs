@@ -1,3 +1,4 @@
+use crate::time_compat::{self, Timestamp};
 pub use crate::ToolError as ToolRuntimeError;
 use crate::{
     validate_arguments_against_schema, ApprovalGrantEffectClass, ToolApprovalKind,
@@ -5,7 +6,6 @@ use crate::{
     ToolReceipt, ToolReceiptPhase, ToolReceiptResolution, ToolRegistry, ToolResult, ToolRetryOwner,
 };
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use stack_ids::{ContentDigest, DigestBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -54,7 +54,8 @@ impl ApprovalPolicy for StaticApprovalPolicy {
         }
 
         if let Some(grant) = ctx.approval_grant.as_ref() {
-            if approval_grant_authorizes(grant, descriptor, ctx, call, &Utc::now().to_rfc3339()) {
+            if approval_grant_authorizes(grant, descriptor, ctx, call, &time_compat::now_rfc3339())
+            {
                 return Ok(ToolApprovalState::Approved);
             }
             return Err(ToolError::new(
@@ -95,7 +96,11 @@ fn execution_permit_authorizes(
     };
     permit.scope().target_key() == intent.target_key
         && permit
-            .validate_binding(&descriptor.method_digest(), &intent.digest(), Utc::now())
+            .validate_binding(
+                &descriptor.method_digest(),
+                &intent.digest(),
+                time_compat::now(),
+            )
             .is_ok()
 }
 
@@ -296,7 +301,7 @@ impl ToolRuntime {
         permit: Option<Arc<ToolExecutionPermit>>,
         cancel: Option<&AtomicBool>,
     ) -> ToolExecution {
-        let started_at = Utc::now();
+        let started_at = time_compat::now();
         let mut execution_ctx = ctx.clone();
         execution_ctx.execution_permit = permit.clone();
         let descriptor = match self.registry.get(&call.descriptor_name) {
@@ -630,7 +635,7 @@ impl ToolRuntime {
         ctx: &crate::ToolCtx,
         call: &ToolCall,
         descriptor: &ToolDescriptor,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         result: &ToolResult,
         approval_state: ToolApprovalState,
     ) -> ToolReceipt {
@@ -647,8 +652,8 @@ impl ToolRuntime {
             resolution: ToolReceiptResolution::Resolved,
             authority_lineage: authority_lineage(ctx, call, Some(descriptor)),
             host_identity: ctx.caller.clone(),
-            started_at: started_at.to_rfc3339(),
-            finished_at: Utc::now().to_rfc3339(),
+            started_at: time_compat::to_rfc3339(started_at),
+            finished_at: time_compat::now_rfc3339(),
             trace_ctx: ctx.trace_ctx.clone(),
             attempt_id: ctx.attempt_id.clone(),
             trial_id: ctx.trial_id.clone(),
@@ -676,7 +681,7 @@ impl ToolRuntime {
         &self,
         ctx: &crate::ToolCtx,
         call: &ToolCall,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         error: ToolError,
         descriptor: Option<&ToolDescriptor>,
     ) -> ToolReceipt {
@@ -703,8 +708,8 @@ impl ToolRuntime {
             resolution: ToolReceiptResolution::Resolved,
             authority_lineage: authority_lineage(ctx, call, descriptor),
             host_identity: ctx.caller.clone(),
-            started_at: started_at.to_rfc3339(),
-            finished_at: Utc::now().to_rfc3339(),
+            started_at: time_compat::to_rfc3339(started_at),
+            finished_at: time_compat::now_rfc3339(),
             trace_ctx: ctx.trace_ctx.clone(),
             attempt_id: ctx.attempt_id.clone(),
             trial_id: ctx.trial_id.clone(),
@@ -732,7 +737,7 @@ impl ToolRuntime {
         &self,
         ctx: &crate::ToolCtx,
         call: &ToolCall,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         error: ToolError,
         descriptor: &ToolDescriptor,
         approval_state: ToolApprovalState,
@@ -750,8 +755,8 @@ impl ToolRuntime {
             resolution: ToolReceiptResolution::Resolved,
             authority_lineage: authority_lineage(ctx, call, Some(descriptor)),
             host_identity: ctx.caller.clone(),
-            started_at: started_at.to_rfc3339(),
-            finished_at: Utc::now().to_rfc3339(),
+            started_at: time_compat::to_rfc3339(started_at),
+            finished_at: time_compat::now_rfc3339(),
             trace_ctx: ctx.trace_ctx.clone(),
             attempt_id: ctx.attempt_id.clone(),
             trial_id: ctx.trial_id.clone(),
@@ -780,7 +785,7 @@ impl ToolRuntime {
         ctx: &crate::ToolCtx,
         call: &ToolCall,
         descriptor: &ToolDescriptor,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         approval_state: ToolApprovalState,
     ) -> ToolReceipt {
         let mut receipt = self.failure_receipt_with_approval(
@@ -835,11 +840,10 @@ fn resolve_timeout_ms(
     };
 
     if let Some(deadline) = &ctx.deadline {
-        if let Ok(deadline_at) = DateTime::parse_from_rfc3339(deadline) {
-            let remaining = deadline_at
-                .with_timezone(&Utc)
-                .signed_duration_since(Utc::now())
-                .num_milliseconds()
+        if let Ok(deadline_at) = time_compat::parse_rfc3339(deadline) {
+            // Truncates toward zero, matching the num_milliseconds() it replaced.
+            let remaining = time_compat::since(deadline_at, time_compat::now())
+                .as_millis()
                 .max(1) as u64;
             timeout_ms = timeout_ms.min(remaining);
         }
@@ -1093,7 +1097,13 @@ mod tests {
             target_key,
             descriptor.method_digest(),
             intent.digest(),
-            Some(Utc::now() + chrono::Duration::minutes(5)),
+            Some(
+                time_compat::checked_add(
+                    time_compat::now(),
+                    time_compat::SignedDuration::from_mins(5),
+                )
+                .expect("now + 5 min is in range"),
+            ),
             uuid::Uuid::new_v4().to_string(),
         )
     }

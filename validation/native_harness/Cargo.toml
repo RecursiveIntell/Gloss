@@ -14,14 +14,14 @@ semantic-memory-turbo-quant = ["semantic-memory-backend"]
 # runtime graph. This is not a substitute for the full application gate.
 [dependencies]
 anyhow = "1"
-rusqlite = { version = "=0.32.1", features = ["bundled", "vtab"] }
+rusqlite = { version = "=0.41.1", features = ["bundled", "vtab"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
-usearch = "=2.26.1"
+usearch = "=2.26.6"
 tracing = "0.1"
 log = "0.4"
 async-trait = "0.1"
@@ -35,12 +35,25 @@ zeroize = "1"
 regex = "1"
 agent-queue = "=0.2.0"
 
-chrono = "0.4"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "serde"] }
 flate2 = "1"
 tar = "0.4"
 quick-xml = "0.41"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 pdf-extract = "0.12"
 wait-timeout = "0.2"
 
 [workspace]
+
+# Same advisory-remediation patches as the root workspace (see
+# src-tauri/patched-crates/PATCHES.md); required so this --locked harness
+# resolves the identical graph.
+[patch.crates-io]
+agent-queue = { path = "../../src-tauri/patched-crates/agent-queue" }
+bitemporal-runtime = { path = "../../src-tauri/patched-crates/bitemporal-runtime" }
+forge-memory-bridge = { path = "../../src-tauri/patched-crates/forge-memory-bridge" }
+quant-governor = { path = "../../src-tauri/patched-crates/quant-governor" }
+scr-runtime-compression = { path = "../../src-tauri/patched-crates/scr-runtime-compression" }
+semantic-memory = { path = "../../src-tauri/patched-crates/semantic-memory" }
+semantic-memory-forge = { path = "../../src-tauri/patched-crates/semantic-memory-forge" }
+stack-ids = { path = "../../src-tauri/patched-crates/stack-ids" }

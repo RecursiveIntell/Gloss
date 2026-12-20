@@ -55,6 +55,27 @@ class LiveOllamaSetupTests(unittest.TestCase):
             self.assertFalse(receipt["live_service_exercised"])
             self.assertEqual(receipt["commands"], [])
 
+    def test_self_hosted_runner_is_refused_unless_single_use_msi(self):
+        for env, refused in (
+            ({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted"}, True),
+            ({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted", "MSI_CI_EPHEMERAL": "0"}, True),
+            ({"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "self-hosted", "MSI_CI_EPHEMERAL": "1"}, False),
+        ):
+            with self.subTest(env=env), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / "evidence"
+                # Desktop mode without DISPLAY stops right after the runner check, so an
+                # admitted runner fails with the display error instead of the runner error.
+                with patch.dict(canary.os.environ, env, clear=True), \
+                     patch.object(canary.platform, "system", return_value="Linux"), \
+                     patch.object(canary.platform, "machine", return_value="x86_64"), \
+                     patch.object(canary, "capture_source_identity", return_value={"source_sha256": "fixture"}), \
+                     patch.object(canary.subprocess, "Popen") as start:
+                    self.assertEqual(canary.execute(root, output, desktop=True), 1)
+                    start.assert_not_called()
+                receipt = json.loads((output / "receipt.json").read_text())
+                self.assertEqual("isolated" in receipt.get("error", ""), refused, receipt.get("error"))
+
     def test_desktop_without_display_or_dbus_fails_before_runtime_download(self):
         for missing in ("DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:

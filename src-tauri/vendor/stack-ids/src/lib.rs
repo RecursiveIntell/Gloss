@@ -30,6 +30,7 @@ mod digest;
 mod ids;
 mod scope;
 mod status;
+pub(crate) mod time_compat;
 mod trace;
 mod v25;
 

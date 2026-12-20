@@ -119,7 +119,7 @@ fn build_notebook_package(
     let notebook = app_db.get_notebook(notebook_id)?;
     let source_dir = PathBuf::from(&notebook.directory);
     let package_id = uuid::Uuid::new_v4().to_string();
-    let recorded_utc = chrono::Utc::now().to_rfc3339();
+    let recorded_utc = crate::time_compat::now_rfc3339();
 
     if package_dir.exists() {
         return Err(GlossError::Config(format!(
@@ -231,7 +231,7 @@ pub fn import_notebook_package(
             imported_notebook_dir: staged.destination.to_string_lossy().into_owned(),
             file_count: manifest.files.len(),
             manifest_digest: manifest.manifest_digest.clone(),
-            recorded_utc: chrono::Utc::now().to_rfc3339(),
+            recorded_utc: crate::time_compat::now_rfc3339(),
         };
         write_json(
             &staged.path.join("exports/notebook_import_receipt.json"),

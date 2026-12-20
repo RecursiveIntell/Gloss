@@ -21,6 +21,9 @@ pub enum GlossError {
     #[error("Embedding error: {0}")]
     Embedding(String),
 
+    #[error("Embedding error: a chunk exceeds the Ollama model's context window. Retry ingestion to split an affected failed source, or select an embedding model with a larger context window and rebuild.")]
+    EmbeddingInputTooLong,
+
     #[error("Search error: {0}")]
     Search(String),
 

@@ -32,6 +32,7 @@ pub mod audit_candidate;
 pub mod bundle;
 pub mod envelope;
 pub mod estimator;
+pub(crate) mod time_compat;
 pub mod tool_receipt;
 pub mod v11;
 pub mod v13;

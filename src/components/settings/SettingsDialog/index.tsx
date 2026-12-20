@@ -102,6 +102,15 @@ function providerUrlClass(rawUrl: string | undefined): string {
 }
 
 
+export function settingsSectionId(title: string): string {
+  return `settings-section-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+const SETTINGS_SECTIONS = [
+  "Providers", "Models", "Chat", "Memory & Retrieval", "Sources & Ingestion", "Summaries",
+  "Vision & Media", "External Tools", "Diagnostics", "Experimental Features", "Release / Validation",
+] as const;
+
 function SettingsSection({
   title,
   icon,
@@ -112,10 +121,10 @@ function SettingsSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        <span className="text-text-secondary">{icon}</span>
-        <h3 className="text-xs font-semibold text-text uppercase tracking-wide">{title}</h3>
+    <section id={settingsSectionId(title)} className="scroll-mt-14 space-y-3 rounded-[var(--radius-lg)] border border-border bg-bg-primary/40 p-4">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-md)] bg-accent/12 text-accent">{icon}</span>
+        <h3 className="text-[13px] font-semibold text-text">{title}</h3>
       </div>
       {children}
     </section>
@@ -329,7 +338,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     loadProviders,
     loadModels,
     loadFeatureFlags,
-    refreshModels,
+    refreshModels: refreshAllModels,
     updateSetting,
     applyEmbeddingSettings,
     updateProvider,
@@ -857,22 +866,36 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="gloss-modal-backdrop"
       onClick={handleBackdropClick}
     >
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} className="flex max-h-[84vh] w-[680px] max-w-[calc(100vw-24px)] flex-col rounded-lg border border-border bg-bg-secondary shadow-xl">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold text-text">Settings</h2>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} className="gloss-modal flex max-h-[88vh] w-[760px] max-w-[calc(100vw-24px)] flex-col overflow-hidden">
+        {/* The live desktop harness closes Settings via the <h2>'s parent button. */}
+        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+          <h2 className="gloss-serif text-[22px] leading-none text-text">Settings</h2>
+          <span className="gloss-eyebrow mr-auto hidden sm:inline">Saved locally · applied per field</span>
           <button
             onClick={onClose}
             aria-label="Close settings"
-            className="rounded p-1 text-text-secondary hover:bg-bg-tertiary hover:text-text"
+            className="gloss-icon-btn"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-7 overflow-y-auto p-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <nav aria-label="Settings sections" className="sticky -top-4 z-10 -mx-4 -mt-4 mb-1 flex gap-1 overflow-x-auto border-b border-border bg-bg-secondary/95 px-4 py-2 backdrop-blur">
+            {SETTINGS_SECTIONS.map((title) => (
+              <button
+                key={title}
+                type="button"
+                className="shrink-0 rounded-full px-2.5 py-1 text-[11.5px] text-text-muted transition-colors hover:bg-bg-tertiary hover:text-text"
+                onClick={() => document.getElementById(settingsSectionId(title))?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              >
+                {title}
+              </button>
+            ))}
+          </nav>
           <SettingsSection title="Providers" icon={<Server className="h-4 w-4" />}>
             <div className="grid gap-3 sm:grid-cols-2">
               <ProviderSection
@@ -949,7 +972,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs text-text-secondary">Default chat model</p>
               <button
-                onClick={refreshModels}
+                onClick={() => void refreshAllModels()}
                 disabled={loading}
                 className="flex items-center gap-1 rounded bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text disabled:opacity-50"
               >

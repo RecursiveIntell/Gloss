@@ -1,5 +1,5 @@
+use crate::time_compat::{self, Timestamp};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -66,7 +66,7 @@ pub struct ToolExecutionPermit {
     decision_id: PolicyDecisionId,
     approval_record_id: Option<ApprovalRecordId>,
     scope: ToolExecutionPermitScope,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
     nonce: String,
     consumed: AtomicBool,
     method_digest: ContentDigest,
@@ -84,7 +84,7 @@ impl ToolExecutionPermit {
         target_key: impl Into<String>,
         method_digest: ContentDigest,
         effect_digest: ContentDigest,
-        expires_at: Option<DateTime<Utc>>,
+        expires_at: Option<Timestamp>,
         nonce: impl Into<String>,
     ) -> Self {
         Self {
@@ -124,7 +124,7 @@ impl ToolExecutionPermit {
     }
 
     /// Returns the expiry instant, when the issuing policy imposed one.
-    pub fn expires_at(&self) -> Option<&DateTime<Utc>> {
+    pub fn expires_at(&self) -> Option<&Timestamp> {
         self.expires_at.as_ref()
     }
 
@@ -148,7 +148,7 @@ impl ToolExecutionPermit {
         &self,
         method_digest: &ContentDigest,
         effect_digest: &ContentDigest,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), ToolError> {
         if self
             .expires_at
@@ -174,7 +174,7 @@ impl ToolExecutionPermit {
         if self
             .expires_at
             .as_ref()
-            .is_some_and(|expiry| expiry <= &Utc::now())
+            .is_some_and(|expiry| expiry <= &time_compat::now())
         {
             return Err(ToolError::new(
                 ToolErrorClass::Denied,

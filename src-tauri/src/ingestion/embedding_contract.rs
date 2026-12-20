@@ -276,6 +276,20 @@ pub async fn ollama_embed_request(
                 .map_err(|e| GlossError::Embedding(format!("Ollama embed request failed: {e}")))?;
             if !response.status().is_success() {
                 let status = response.status();
+                // A missing model and a wrong endpoint can both yield a 404.
+                // Give actionable checks without asserting which condition occurred.
+                if status == reqwest::StatusCode::NOT_FOUND {
+                    return Err(GlossError::Embedding(format!(
+                        "Ollama embed returned HTTP {status}. Check the Ollama URL and verify that \
+                         '{model}' is installed on that server, or choose an installed model in Settings → Embeddings."
+                    )));
+                }
+                if status == reqwest::StatusCode::BAD_REQUEST {
+                    let body = bounded_ollama_json(response, 4096).await.ok();
+                    if is_ollama_context_error(body.as_ref()) {
+                        return Err(GlossError::EmbeddingInputTooLong);
+                    }
+                }
                 return Err(GlossError::Embedding(format!(
                     "Ollama embed returned HTTP {status}"
                 )));
@@ -287,9 +301,23 @@ pub async fn ollama_embed_request(
     .map_err(|_| GlossError::Embedding("Ollama embedding operation timed out".into()))?
 }
 
+fn is_ollama_context_error(body: Option<&serde_json::Value>) -> bool {
+    body.and_then(|body| body.get("error"))
+        .and_then(serde_json::Value::as_str)
+        == Some("the input length exceeds the context length")
+}
+
 /// Match queue/rebuild cardinality while also bounding escaped JSON bytes.
 pub const MAX_EMBEDDING_BATCH_INPUTS: usize = 64;
 pub const MAX_EMBEDDING_REQUEST_BYTES: usize = 1024 * 1024;
+/// Per-request input budget so one `/api/embed` request stays within the
+/// configured per-request timeout on CPU backends. A single chunk larger than
+/// this still gets its own request; the model context check still applies.
+pub const MAX_EMBEDDING_BATCH_TOKENS: usize = 2048;
+
+fn estimated_embedding_tokens(text: &str) -> usize {
+    (text.chars().count() / 4).max(1)
+}
 
 #[derive(serde::Serialize)]
 struct OllamaEmbedBody<'a> {
@@ -341,6 +369,7 @@ where
     let mut batches = Vec::new();
     let mut start = 0;
     let mut bytes = envelope;
+    let mut tokens = 0usize;
     for (index, text) in texts.iter().enumerate() {
         if text.len() > MAX_EMBEDDING_REQUEST_BYTES {
             return Err(oversized());
@@ -349,15 +378,19 @@ where
         if encoded > MAX_EMBEDDING_REQUEST_BYTES - envelope {
             return Err(oversized());
         }
+        let input_tokens = estimated_embedding_tokens(text);
         let separator = usize::from(index > start);
-        if index - start == MAX_EMBEDDING_BATCH_INPUTS
+        if index - start >= MAX_EMBEDDING_BATCH_INPUTS
+            || (index > start && tokens + input_tokens > MAX_EMBEDDING_BATCH_TOKENS)
             || bytes + separator + encoded > MAX_EMBEDDING_REQUEST_BYTES
         {
             batches.push(start..index);
             start = index;
             bytes = envelope;
+            tokens = 0;
         }
         bytes += usize::from(index > start) + encoded;
+        tokens += input_tokens;
     }
     batches.push(start..texts.len());
 
@@ -538,6 +571,42 @@ mod tests {
                 assert_eq!(*vector, vec![index as f32, -(index as f32)]);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn ollama_batches_bound_input_tokens_per_request() {
+        // Ten 1200-char chunks (~300 tokens each) exceed one 2048-token request.
+        let owned: Vec<_> = (0..10)
+            .map(|i| format!("row:{i}:{}", "x".repeat(1200)))
+            .collect();
+        let texts: Vec<_> = owned.iter().map(String::as_str).collect();
+        let mut batches: Vec<Vec<String>> = Vec::new();
+        let vectors = ollama_embed_batches("fixture", &texts, |body| {
+            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            let input: Vec<String> = request["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
+            let tokens: usize = input.iter().map(|t| (t.chars().count() / 4).max(1)).sum();
+            assert!(
+                tokens <= MAX_EMBEDDING_BATCH_TOKENS || input.len() == 1,
+                "batch exceeded token budget: {tokens}"
+            );
+            let rows = vec![json!([1.0, 0.0]); input.len()];
+            batches.push(input);
+            std::future::ready(Ok(json!({ "embeddings": rows })))
+        })
+        .await
+        .unwrap();
+        assert_eq!(vectors.len(), texts.len());
+        let flattened: Vec<String> = batches.iter().flatten().cloned().collect();
+        assert_eq!(flattened, owned);
+        assert!(
+            batches.len() >= 2,
+            "expected the token budget to split batches"
+        );
     }
 
     #[tokio::test]
@@ -822,6 +891,37 @@ mod tests {
             target.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+    }
+
+    #[test]
+    fn native_embedding_http_distinguishes_context_overflow_from_other_bad_requests() {
+        use std::io::{Read, Write};
+        for (body, context_error) in [
+            (
+                r#"{"error":"the input length exceeds the context length"}"#,
+                true,
+            ),
+            (r#"{"error":"upstream echoed private text"}"#, false),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let worker = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+                write!(stream, "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let client = ollama_client(&url, "fixture", 2, false).unwrap();
+            let error = ollama_embed_sync(&client, &url, "fixture", &["private text"]).unwrap_err();
+            worker.join().unwrap();
+            assert_eq!(
+                matches!(error, GlossError::EmbeddingInputTooLong),
+                context_error
+            );
+            assert!(!error.to_string().contains("private text"));
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]

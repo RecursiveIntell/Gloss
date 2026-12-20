@@ -33,7 +33,10 @@ def check_guards(state: str, sources: str, chat: str, settings: str) -> list[str
     auto_projection = body(sources, "maybe_auto_project_semantic_memory")
     if auto_projection.rfind("read_runtime_config()?") < auto_projection.find("native_gates::acquire_blocking"):
         failures.append("projection reads configuration after waiting")
-    rebuild = body(sources, "native_dense_rebuild")
+    command = body(sources, "native_dense_rebuild")
+    if "native_dense_rebuild_inner(notebook_id, app_handle, None).await" not in command:
+        failures.append("native rebuild command enters guarded worker")
+    rebuild = body(sources, "native_dense_rebuild_inner")
     if not (0 <= rebuild.find("spawn_blocking(move ||") < rebuild.find("native_gates::acquire_blocking") < rebuild.find("ensure_embedder_guarded")):
         failures.append("native rebuild worker owns inference permits")
     if "let guard = self.try_native_inference()?" not in body(state,"ensure_embedder"):

@@ -214,7 +214,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some(&error),
                     |_| {},
                 );
-                let _ = persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -230,7 +230,8 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
-                terminal.emit_error(&error);
+                let terminal_text = terminal_text_with_ledger_disclosure(&error, status_result);
+                terminal.emit_error(&terminal_text);
             }
             app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
         }
@@ -312,7 +313,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring GPU gate"),
                     |_| {},
                 );
-                let _ = persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -329,13 +330,16 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     true,
                 );
                 app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
-                terminal.emit_cancelled("Chat cancelled before acquiring GPU gate");
+                let terminal_text = terminal_text_with_ledger_disclosure(
+                    "Chat cancelled before acquiring GPU gate",
+                    status_result,
+                );
+                terminal.emit_cancelled(&terminal_text);
                 return;
             }
             Err(e) => {
                 tracing::error!(message_id = %message_id, error = %e, "GPU gate acquisition failed");
-                terminal.emit_error(&e.to_string());
-                let _ = persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -351,6 +355,9 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
+                let terminal_text =
+                    terminal_text_with_ledger_disclosure(&e.to_string(), status_result);
+                terminal.emit_error(&terminal_text);
                 record_chat_attempt_trace(
                     &attempt_trace,
                     &trace_data_dir,
@@ -394,7 +401,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     Some("chat cancelled before acquiring LLM gate"),
                     |_| {},
                 );
-                let _ = persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -411,14 +418,17 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     true,
                 );
                 app_state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
-                terminal.emit_cancelled("Chat cancelled before acquiring LLM gate");
+                let terminal_text = terminal_text_with_ledger_disclosure(
+                    "Chat cancelled before acquiring LLM gate",
+                    status_result,
+                );
+                terminal.emit_cancelled(&terminal_text);
                 return;
             }
             Err(e) => {
                 app_state.clear_gate_owner("GPU gate", "chat");
                 drop(gpu_permit);
-                terminal.emit_error(&e.to_string());
-                let _ = persist_chat_attempt_status(
+                let status_result = persist_chat_attempt_status(
                     &app_state,
                     &notebook_id,
                     &conversation_id,
@@ -434,6 +444,9 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                     None,
                     true,
                 );
+                let terminal_text =
+                    terminal_text_with_ledger_disclosure(&e.to_string(), status_result);
+                terminal.emit_error(&terminal_text);
                 record_chat_attempt_trace(
                     &attempt_trace,
                     &trace_data_dir,
@@ -476,7 +489,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                 let full_response = &stream_result.full_response;
                 if !app_state.is_active_notebook_epoch(&notebook_id, epoch) {
                     // Notebook switched after stream completed — emit cancelled terminal
-                    let _ = persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -492,7 +505,11 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         stream_result.generation_receipt.response_digest.as_deref(),
                         true,
                     );
-                    terminal.emit_cancelled(CHAT_CANCELLED_NOTEBOOK_SWITCH);
+                    let terminal_text = terminal_text_with_ledger_disclosure(
+                        CHAT_CANCELLED_NOTEBOOK_SWITCH,
+                        status_result,
+                    );
+                    terminal.emit_cancelled(&terminal_text);
                     app_state.clear_gate_owner("GPU gate", "chat");
                     app_state.clear_gate_owner("LLM gate", "chat");
                     drop(gpu_permit);
@@ -556,7 +573,7 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         Some(&e.to_string()),
                         |_| {},
                     );
-                    let _ = persist_chat_attempt_status(
+                    let status_result = persist_chat_attempt_status(
                         &app_state,
                         &notebook_id,
                         &conversation_id,
@@ -573,7 +590,11 @@ impl<R: tauri::Runtime> SpawnedChatAttempt<R> {
                         true,
                     );
                     // DB insert failure → chat:error, NOT chat:done.
-                    terminal.emit_error(&format!("Assistant message persistence failed: {e}"));
+                    let terminal_text = terminal_text_with_ledger_disclosure(
+                        &format!("Assistant message persistence failed: {e}"),
+                        status_result,
+                    );
+                    terminal.emit_error(&terminal_text);
                     app_state.clear_gate_owner("GPU gate", "chat");
                     app_state.clear_gate_owner("LLM gate", "chat");
                     drop(gpu_permit);
@@ -834,6 +855,15 @@ fn terminal_error_with_ledger_disclosure(
             (disclosure.clone(), Some(disclosure))
         }
     }
+}
+
+/// The terminal text for an early terminal (error or cancel) whose status write
+/// may have failed. One owner for the disclosure wording.
+fn terminal_text_with_ledger_disclosure(
+    text: &str,
+    status_result: Result<(), GlossError>,
+) -> String {
+    terminal_error_with_ledger_disclosure(text, status_result).0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5567,6 +5597,7 @@ mod tests {
             persistence_failure,
             cancel_after_first_token,
             None,
+            false,
         )
         .await
     }
@@ -5576,6 +5607,7 @@ mod tests {
         persistence_failure: bool,
         cancel_after_first_token: bool,
         blocked_gate: Option<&str>,
+        terminal_ledger_failure: bool,
     ) -> SpawnedLifecycleOutcome {
         let data_dir = tempfile::tempdir().expect("temporary state directory");
         let state = AppState::initialize_for_test(data_dir.path()).expect("test app state");
@@ -5600,6 +5632,41 @@ mod tests {
         state
             .with_notebook_db_write(notebook_id, |db| db.create_conversation(conversation_id))
             .expect("test conversation");
+        if terminal_ledger_failure {
+            // Seed a real non-terminal row, then make every terminal status write
+            // fail for real (SQLite triggers on INSERT and UPDATE for attempt-1).
+            persist_chat_attempt_status(
+                &state,
+                notebook_id,
+                conversation_id,
+                attempt_id,
+                message_id,
+                Some("user-1"),
+                Some("ollama"),
+                Some("scripted-model"),
+                "running",
+                Some("streaming"),
+                None,
+                None,
+                None,
+                false,
+            )
+            .expect("seed the running chat attempt ledger row");
+            state
+                .with_notebook_db_write(notebook_id, |db| {
+                    Ok(db.conn().execute_batch(
+                        "CREATE TRIGGER reject_terminal_ledger_insert
+                         BEFORE INSERT ON chat_attempts
+                         WHEN NEW.attempt_id = 'attempt-1' AND NEW.status <> 'running'
+                         BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;
+                         CREATE TRIGGER reject_terminal_ledger_update
+                         BEFORE UPDATE ON chat_attempts
+                         WHEN NEW.attempt_id = 'attempt-1' AND NEW.status <> 'running'
+                         BEGIN SELECT RAISE(ABORT, 'injected terminal ledger write failure'); END;",
+                    )?)
+                })
+                .expect("install terminal ledger failure trigger");
+        }
         if persistence_failure {
             state
                 .with_notebook_db_write(notebook_id, |db| {
@@ -5914,6 +5981,7 @@ mod tests {
             false,
             false,
             Some("GPU gate"),
+            false,
         )
         .await;
         assert_spawned_terminal_contract(&outcome, "cancelled", "cancelled", "gpu_gate_cancelled");
@@ -5927,10 +5995,124 @@ mod tests {
             false,
             false,
             Some("LLM gate"),
+            false,
         )
         .await;
         assert_spawned_terminal_contract(&outcome, "cancelled", "cancelled", "llm_gate_cancelled");
         assert_eq!(outcome.provider_calls, 0);
+    }
+
+    /// Every terminal event must stay the only terminal event and disclose a
+    /// failed terminal ledger write in its own text; the durable row must NOT
+    /// look like a terminal closure when the write failed.
+    fn assert_terminal_discloses_ledger_failure(
+        outcome: &SpawnedLifecycleOutcome,
+        kind: &str,
+        payload_key: &str,
+        expected_text: &str,
+    ) {
+        assert_eq!(
+            outcome
+                .events
+                .iter()
+                .filter(|event| matches!(event.kind.as_str(), "done" | "error" | "cancelled"))
+                .count(),
+            1,
+            "the spawned lifecycle must emit exactly one terminal event"
+        );
+        let terminal = outcome
+            .events
+            .iter()
+            .find(|event| event.kind == kind)
+            .unwrap_or_else(|| panic!("no {kind} terminal event: {:?}", outcome.events));
+        let body = terminal.payload[payload_key].as_str().unwrap_or_default();
+        assert!(
+            body.contains(expected_text),
+            "terminal text {body:?} must keep the original reason {expected_text:?}"
+        );
+        assert!(
+            body.contains("terminal_ledger_persist_failed"),
+            "terminal text {body:?} must disclose the ledger failure"
+        );
+        assert_eq!(
+            outcome.status, "running",
+            "a failed terminal write must not be readable as a terminal closure"
+        );
+        assert!(outcome.terminal_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_gpu_gate_cancel_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            false,
+            false,
+            Some("GPU gate"),
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "cancelled",
+            "reason",
+            "Chat cancelled before acquiring GPU gate",
+        );
+        assert_eq!(outcome.provider_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_llm_gate_cancel_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            false,
+            false,
+            Some("LLM gate"),
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "cancelled",
+            "reason",
+            "Chat cancelled before acquiring LLM gate",
+        );
+        assert_eq!(outcome.provider_calls, 0);
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_panic_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::Panics,
+            false,
+            false,
+            None,
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "error",
+            "error",
+            "scripted lifecycle panic",
+        );
+    }
+
+    #[tokio::test]
+    async fn spawned_lifecycle_assistant_persist_failure_discloses_terminal_ledger_failure() {
+        let outcome = run_spawned_lifecycle_case_with_blocked_gate(
+            ScriptedLifecycleMode::SuccessfulDone,
+            true,
+            false,
+            None,
+            true,
+        )
+        .await;
+        assert_terminal_discloses_ledger_failure(
+            &outcome,
+            "error",
+            "error",
+            "Assistant message persistence failed",
+        );
     }
 
     #[tokio::test]

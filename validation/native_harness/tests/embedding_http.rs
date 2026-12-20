@@ -379,9 +379,14 @@ async fn oversized_input_after_full_first_batch_prevents_all_http() {
 #[tokio::test(flavor = "current_thread")]
 async fn byte_boundaries_split_escaped_inputs_without_splitting_a_chunk() {
     bounded_test(async {
-        let model = "fixture-\"model\"\\\nλ";
-        let first = "\u{0001}".repeat(100_000);
-        let second = "\u{0001}".repeat(100_000);
+        // Put most of the wire size in the envelope so this fixture still
+        // exercises the byte (not token) split with the production limits.
+        let model = &format!(
+            "fixture-\"model\"\\\nλ{}",
+            "\u{0001}".repeat(REQUEST_LIMIT / 6 - 650)
+        );
+        let first = "\u{0001}".repeat(450);
+        let second = "\u{0001}".repeat(450);
         let third = "final λ";
         let texts = [first.as_str(), second.as_str(), third];
         assert!(wire_body(model, &texts[..2]).len() > REQUEST_LIMIT);
@@ -402,7 +407,10 @@ async fn byte_boundaries_split_escaped_inputs_without_splitting_a_chunk() {
 #[tokio::test(flavor = "current_thread")]
 async fn adding_one_encoded_byte_splits_an_exact_limit_two_input_body() {
     bounded_test(async {
-        let model = "fixture-\"model\"\\\nλ";
+        let model = &format!(
+            "fixture-\"model\"\\\nλ{}",
+            "\u{0001}".repeat(REQUEST_LIMIT / 6 - 650)
+        );
         let suffix = "\u{0001}\\\"λ";
         let overhead = wire_body(model, &["", suffix]).len();
         for added_byte in [0, 1] {

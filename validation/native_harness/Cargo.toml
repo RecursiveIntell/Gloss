@@ -21,7 +21,7 @@ sha2 = "0.10"
 thiserror = "2"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
-usearch = "=2.26.1"
+usearch = "=2.26.6"
 tracing = "0.1"
 log = "0.4"
 async-trait = "0.1"

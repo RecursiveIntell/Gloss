@@ -25,7 +25,11 @@ const MAX_STUDIO_ITEMS: usize = 20;
 /// Max chars of source text to feed the LLM per source (keeps context window manageable).
 const MAX_SOURCE_CHARS_FOR_LLM: usize = 4000;
 const STUDIO_GATE_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
-const STUDIO_PROVIDER_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+// Ollama sends response headers only after the model is loaded and the prompt
+// is evaluated, so this phase covers both. A multi-source Studio prompt took
+// 34 s to reach headers on a GPU backend; 60 s left no margin for a cold load
+// or a CPU backend. Matches the chat provider-start bound.
+const STUDIO_PROVIDER_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 const STUDIO_FIRST_TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 const STUDIO_STREAM_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -811,7 +815,7 @@ where
     .map_err(|error| error.message)
 }
 
-/// Run a single non-streaming Studio LLM call behind the LLM/GPU gates.
+/// Run a single streamed Studio LLM call behind the LLM/GPU gates.
 async fn run_studio_llm(
     state: &AppState,
     system_prompt: String,
@@ -855,7 +859,12 @@ async fn run_studio_llm(
         top_k: None,
         min_p: None,
         repeat_penalty: None,
-        stream: false, // Studio collects full structured JSON, not token-by-token chat
+        // Stream so the phase timeouts mean what they say: provider_start bounds
+        // the request/response headers, first_token bounds prompt evaluation and
+        // stream_idle bounds a stalled generation. A non-streaming call returns
+        // only after the whole document is generated, which charged the entire
+        // generation to provider_start and timed out every long output.
+        stream: true,
         num_ctx: Some(model_context_window.unwrap_or(16384) as u32),
     };
 

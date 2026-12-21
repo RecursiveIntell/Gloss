@@ -131,7 +131,7 @@ function SettingsSection({
   );
 }
 
-function ProviderSection({
+export function ProviderSection({
   id,
   label,
   urlKey,
@@ -155,6 +155,7 @@ function ProviderSection({
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const busy = saving || testStatus === "testing";
   const configuredKey = apiKeyKey ? `${apiKeyKey}_configured` : null;
   const hasStoredSecret = configuredKey ? settings[configuredKey] === "1" : false;
 
@@ -165,8 +166,15 @@ function ProviderSection({
     setDirty(false);
   }, [settings[urlKey], hasStoredSecret, urlKey, urlDefault, apiKeyKey, dirty]);
 
+  useEffect(() => {
+    if (testStatus !== "success" && testStatus !== "error") return;
+    const timeout = setTimeout(() => setTestStatus("idle"), 3000);
+    return () => clearTimeout(timeout);
+  }, [testStatus]);
+
   const handleSave = async () => {
-    if (saving) return;
+    if (busy) return;
+    setTestStatus("idle");
     setSaving(true);
     const updates: Record<string, string> = { [urlKey]: url.trim() };
     if (apiKeyKey && (apiKey.trim() || !hasStoredSecret)) {
@@ -180,7 +188,8 @@ function ProviderSection({
   };
 
   const handleClearKey = async () => {
-    if (!apiKeyKey || saving) return;
+    if (!apiKeyKey || busy) return;
+    setTestStatus("idle");
     setSaving(true);
     try {
       await onSave({ [apiKeyKey]: "" });
@@ -190,10 +199,8 @@ function ProviderSection({
   };
 
   const handleTest = async () => {
-    if (dirty) {
-      try { await handleSave(); }
-      catch { setTestStatus("error"); return; }
-    }
+    // Tests exercise the persisted connection, never an unsaved draft.
+    if (dirty || busy) return;
     setTestStatus("testing");
     const ok = await testProvider(id);
     setTestStatus(ok ? "success" : "error");
@@ -203,7 +210,6 @@ function ProviderSection({
       message: ok ? "Provider is reachable" : "Could not connect to provider",
       duration: ok ? 3000 : 5000,
     });
-    setTimeout(() => setTestStatus("idle"), 3000);
   };
 
   return (
@@ -212,7 +218,8 @@ function ProviderSection({
         <p className="text-xs font-medium text-text">{label}</p>
         <button
           onClick={handleTest}
-          disabled={testStatus === "testing" || saving}
+          disabled={dirty || busy}
+          aria-describedby={dirty ? `${id}-connection-test-note` : undefined}
           className="flex items-center gap-1.5 rounded bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text disabled:opacity-50"
         >
           {testStatus === "testing" && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -225,17 +232,23 @@ function ProviderSection({
               ? "Connected"
               : testStatus === "error"
                 ? "Failed"
-                : "Test"}
+                : "Test saved connection"}
         </button>
       </div>
+      {dirty && (
+        <p id={`${id}-connection-test-note`} className="text-xs text-text-secondary">
+          Save your changes before testing the connection.
+        </p>
+      )}
       <label className="block text-xs text-text-secondary">Server URL</label>
       <div className="flex gap-2">
         <input
           type="text"
           value={url}
-          disabled={saving}
+          disabled={busy}
           onChange={(e) => {
             setUrl(e.target.value);
+            setTestStatus("idle");
             setDirty(true);
           }}
           className="min-w-0 flex-1 rounded border border-border bg-bg-tertiary px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
@@ -244,7 +257,7 @@ function ProviderSection({
         />
         <button
           onClick={() => { void handleSave().catch(() => {}); }}
-          disabled={!dirty || saving}
+          disabled={!dirty || busy}
           className="rounded bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
         >
           {saving ? "Saving…" : "Save"}
@@ -262,9 +275,10 @@ function ProviderSection({
                 type={showKey ? "text" : "password"}
                 aria-label={`${label} API key`}
                 value={apiKey}
-                disabled={saving}
+                disabled={busy}
                 onChange={(e) => {
                   setApiKey(e.target.value);
+                  setTestStatus("idle");
                   setDirty(true);
                 }}
                 className="w-full rounded border border-border bg-bg-tertiary px-2 py-1.5 pr-8 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
@@ -281,7 +295,7 @@ function ProviderSection({
             {hasStoredSecret && (
               <button
                 onClick={() => { void handleClearKey().catch(() => {}); }}
-                disabled={saving}
+                disabled={busy}
                 className="rounded bg-bg-tertiary px-3 py-1.5 text-xs text-text-secondary hover:bg-border hover:text-text"
               >
                 Clear

@@ -3,7 +3,7 @@ import { useSourceStore } from '../sourceStore';
 import { useNotebookStore } from '../notebookStore';
 import { useToastStore } from '../toastStore';
 import * as api from '../../lib/tauri';
-import type { Source, IndexSourceReceipt, SemanticMemoryBackfillReceipt } from '../../lib/types';
+import type { NotebookStats, Source, IndexSourceReceipt, SemanticMemoryBackfillReceipt } from '../../lib/types';
 
 // Mock the Tauri API layer
 vi.mock('../../lib/tauri', () => ({
@@ -207,6 +207,53 @@ describe('sourceStore', () => {
     resolveB([]);
     await b;
     expect(useSourceStore.getState().loadedNotebookId).toBe('nb-b');
+  });
+
+  const notebookStats = (source_count: number): NotebookStats => ({
+    source_count, ready_count: source_count, error_count: 0, missing_summaries: 0,
+    chunk_count: 0, sources_with_chunks: 0, total_words: 0,
+  });
+
+  it('keeps the latest empty source count when an older stats response arrives last', async () => {
+    let resolveOlder!: (stats: NotebookStats) => void;
+    vi.mocked(api.getNotebookStats)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOlder = resolve; }))
+      .mockResolvedValueOnce(notebookStats(0));
+    const store = useSourceStore.getState();
+    await store.loadSources('nb-1');
+    const older = store.loadStats('nb-1');
+    await store.loadStats('nb-1');
+    resolveOlder(notebookStats(2));
+    await older;
+    expect(useSourceStore.getState()).toMatchObject({
+      stats: notebookStats(0), sourceListStatus: 'empty', sourceListError: null,
+    });
+  });
+
+  it.each(['new list', 'notebook A to B to A'])('discards stats from before a %s', async (transition) => {
+    let resolveOlder!: (stats: NotebookStats) => void;
+    vi.mocked(api.getNotebookStats)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOlder = resolve; }));
+    const store = useSourceStore.getState();
+    await store.loadSources('nb-1');
+    const older = store.loadStats('nb-1');
+    if (transition === 'notebook A to B to A') {
+      store.resetForNotebookSwitch();
+      useNotebookStore.setState({ activeNotebookId: 'nb-2' });
+      await store.loadSources('nb-2');
+      store.resetForNotebookSwitch();
+      useNotebookStore.setState({ activeNotebookId: 'nb-1' });
+    }
+    await store.loadSources('nb-1');
+    resolveOlder(notebookStats(2));
+    await older;
+    expect(useSourceStore.getState()).toMatchObject({
+      stats: null, sourceListStatus: 'empty', sourceListError: null,
+    });
+    vi.mocked(api.getNotebookStats).mockResolvedValueOnce(notebookStats(2));
+    await store.loadStats('nb-1');
+    // A fresh contradiction must still be visible, not treated as a clean list.
+    expect(useSourceStore.getState()).toMatchObject({ stats: notebookStats(2), sourceListStatus: 'error' });
   });
 
   it('preserves invalid explicit ids instead of silently changing scope to none', () => {

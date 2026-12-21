@@ -152,7 +152,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           globalThis.clearTimeout(firstTokenTimer);
         }
         const message = error instanceof Error ? error.message : String(error);
-        const cancelled = message.toLowerCase().includes("cancelled");
+        // The native Studio error has two terminal forms, both bound to
+        // this attempt. Other failures can mention cancellation in their text.
+        const terminal = `Studio generation cancelled: attempt_id=${attemptId}`;
+        const cancelled = message === `Studio error (runtime): ${terminal}`
+          || message === `Studio error (${outputType}): ${terminal}`;
         if (get().loadedNotebookId === notebookId && get().activeGeneration?.attemptId === attemptId) set({
           status: cancelled ? "idle" : "error",
           generationPhase: cancelled ? "cancelled" : "error",

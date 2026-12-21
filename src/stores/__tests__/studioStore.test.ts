@@ -77,6 +77,27 @@ describe("studioStore", () => {
     expect(useStudioStore.getState().generationPhase).toBe("cancelling");
   });
 
+  it.each(["runtime", "summary"])("recognizes native cancellation for the active attempt (%s)", async (outputType) => {
+    vi.mocked(api.generateStudioOutput).mockImplementationOnce(async (...args) => {
+      throw `Studio error (${outputType}): Studio generation cancelled: attempt_id=${args[5]}`;
+    });
+    await useStudioStore.getState().generateOutput("nb-1", "summary", [], 8);
+    expect(useStudioStore.getState()).toMatchObject({
+      status: "idle", generationPhase: "cancelled", error: null,
+    });
+  });
+
+  it.each([
+    "Studio error (summary): studio_generation_in_flight: active_attempt_id=existing; repeated clicks reuse the active attempt until it completes or is cancelled",
+    "Studio error (runtime): Studio generation cancelled: attempt_id=other",
+  ])("keeps nonmatching cancellation text visible as a failure (%s)", async (message) => {
+    vi.mocked(api.generateStudioOutput).mockRejectedValueOnce(message);
+    await useStudioStore.getState().generateOutput("nb-1", "summary", [], 8);
+    expect(useStudioStore.getState()).toMatchObject({
+      status: "error", generationPhase: "error", error: message,
+    });
+  });
+
   it("keeps an accepted cancellation visible when the first-token timer fires", async () => {
     vi.useFakeTimers();
     let finish!: (value: StudioOutput) => void;

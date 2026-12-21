@@ -27,10 +27,10 @@ def main() -> int:
 
     providers = text(repo / "src-tauri/src/providers/mod.rs")
     settings = text(repo / "src-tauri/src/commands/settings.rs")
-    provider_modules = "\n".join(
-        text(repo / "src-tauri/src/providers" / name)
+    provider_modules = {
+        name: text(repo / "src-tauri/src/providers" / name)
         for name in ["openai.rs", "anthropic.rs", "ollama.rs", "llamacpp.rs"]
-    )
+    }
     receipt = (
         repo
         / "docs/codex-runs"
@@ -57,10 +57,19 @@ def main() -> int:
     )
     if validation_call is None:
         failures.append("update_provider does not validate provider base URL before persistence")
-    if "HTTP {}: {}" in provider_modules:
-        failures.append("provider module still formats raw HTTP error body")
-    if "provider_http_error(" not in provider_modules:
-        failures.append("provider modules do not use sanitized provider_http_error helper")
+    bounded_helper = providers.partition("pub async fn provider_http_failure(")[2].partition(
+        "fn redact_url_for_error("
+    )[0]
+    if not all(token in bounded_helper for token in (
+        "ctx.cancellation.cancelled()", "response.chunk()", "bytes.len().min(remaining)",
+        "provider_http_error(provider, status, &String::from_utf8_lossy(&prefix))",
+    )):
+        failures.append("provider_http_failure does not use the bounded, cancellation-aware sanitized path")
+    for name, module in provider_modules.items():
+        if "HTTP {}: {}" in module:
+            failures.append(f"{name} still formats raw HTTP error body")
+        if not re.search(r"return Err\(provider_http_failure\(", module):
+            failures.append(f"{name} does not use the shared sanitized provider_http_failure helper")
     if not receipt.exists():
         failures.append(f"missing security egress receipt: {receipt.relative_to(repo)}")
     else:

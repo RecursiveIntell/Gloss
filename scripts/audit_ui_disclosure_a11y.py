@@ -61,11 +61,15 @@ def main() -> int:
         if marker not in types:
             errors.append(f"types.ts missing evidence type field: {marker}")
 
-    for marker in ["pendingEvidence", "attachAssistantEvidence", "resetForNotebookSwitch", "citations: pendingEvidence"]:
+    for marker in ["pendingEvidence", "attachAssistantEvidence", "resetForNotebookSwitch", "citations: payload"]:
         if marker not in store:
             errors.append(f"chatStore.ts missing state marker: {marker}")
-    if "filter(([id]) => id !== streamingMessageId)" not in store:
-        errors.append("chatStore.ts must clear pendingEvidence for stopped streaming message")
+    cancelled = store.partition("  handleChatCancelled: (_notebookId,")[2].partition("\n  },")[0]
+    if not all(marker in cancelled for marker in (
+        "streamingMessageId === messageId", "pendingMessageIds[messageId]",
+        "Object.entries(state.pendingEvidence).filter(([id]) => id !== messageId)",
+    )):
+        errors.append("chatStore.ts must clear pending evidence for the matched terminal cancellation")
 
     result = {"errors": errors, "status": "pass" if not errors else "fail"}
     print(json.dumps(result, indent=2))

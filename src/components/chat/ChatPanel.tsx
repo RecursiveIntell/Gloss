@@ -76,6 +76,9 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
   const activeModel = useSettingsStore((s: SettingsStoreState) => s.activeModel);
   const models = useSettingsStore((s: SettingsStoreState) => s.models);
   const settings = useSettingsStore((s: SettingsStoreState) => s.settings);
+  const cloudProvider = settings.default_provider === "openai" ? "OpenAI"
+    : settings.default_provider === "anthropic" ? "Anthropic" : null;
+  const providerNoticeId = cloudProvider ? "gloss-chat-provider-notice" : undefined;
   const refreshModels = useSettingsStore((s: SettingsStoreState) => s.refreshModels);
   const modelsLoading = useSettingsStore((s: SettingsStoreState) => s.loading);
   const getSourceScope = useSourceStore((s) => s.getSourceScope);
@@ -672,12 +675,17 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
               <button type="button" className="text-text-muted hover:text-text" onClick={() => setDraft({ ...emptyDraft })}>Cancel</button>
             </div>
           )}
+          {cloudProvider && (
+            <p id={providerNoticeId} className="mb-1.5 px-1 text-xs text-text-secondary">
+              {`Sending uses the configured ${cloudProvider} endpoint. Your message and any included notebook context leave this device.`}
+            </p>
+          )}
           <div className="gloss-input-shell flex w-full items-end gap-2 p-2 pl-3">
             <textarea
               id="gloss-chat-composer"
               rows={1}
               aria-label="Chat message"
-              aria-describedby="gloss-chat-shortcuts"
+              aria-describedby={providerNoticeId ? `gloss-chat-shortcuts ${providerNoticeId}` : "gloss-chat-shortcuts"}
               value={input}
               onChange={(e) => {
                 const value = e.target.value;
@@ -700,6 +708,7 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
               className={`gloss-send-btn ${isStreaming ? "gloss-send-btn-stop" : ""}`}
               title={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send"}
               aria-label={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send message"}
+              aria-describedby={isStreaming ? undefined : providerNoticeId}
             >
               {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" />}
             </button>

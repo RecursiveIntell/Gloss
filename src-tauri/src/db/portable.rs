@@ -559,10 +559,10 @@ fn create_tar_gz_archive(
     Ok(())
 }
 
-fn append_package_to_archive(
+fn append_package_to_archive<W: std::io::Write>(
     root: &Path,
     dir: &Path,
-    builder: &mut Builder<GzEncoder<File>>,
+    builder: &mut Builder<GzEncoder<W>>,
 ) -> Result<(), GlossError> {
     let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|entry| entry.path());
@@ -982,17 +982,17 @@ mod tests {
         let package = dir.path().join("package");
         let staging = dir.path().join("staging");
         let destination = dir.path().join("export.tar.gz");
-        fs::create_dir(&package).unwrap();
-        fs::create_dir(&staging).unwrap();
-        fs::write(package.join("manifest.json"), "fixture").unwrap();
-        fs::write(&destination, b"existing export").unwrap();
+        std::fs::create_dir(&package).unwrap();
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(package.join("manifest.json"), "fixture").unwrap();
+        std::fs::write(&destination, b"existing export").unwrap();
 
         // Export's preflight is not a lock. Simulate a destination appearing
         // after that check by invoking the publisher with an existing file.
         let error = create_tar_gz_archive(&package, &staging, &destination).unwrap_err();
         assert!(error.to_string().contains("already exists"));
-        assert_eq!(fs::read(&destination).unwrap(), b"existing export");
-        assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"existing export");
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
     }
 
     #[test]

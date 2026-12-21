@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { capturedModelLabel, shouldSubmitChat } from './ChatPanel';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { parseAssistantPayload } from '../../lib/chatEvidence';
+import { EvidenceDrawer, capturedModelLabel, shouldSubmitChat } from './ChatPanel';
 import { findSelectedModel } from '../../stores/settingsStore';
 import type { Message, ModelRecord } from '../../lib/types';
 
@@ -35,5 +38,26 @@ describe('chat composer submit keys', () => {
     expect(shouldSubmitChat('Enter', false, true, 13)).toBe(false);
     expect(shouldSubmitChat('Enter', false, false, 229)).toBe(false);
     expect(shouldSubmitChat('a', false, false, 65)).toBe(false);
+  });
+});
+
+describe('saved answer evidence', () => {
+  it.each([[null], ['{broken'], [[]]])('does not turn an uncaptured decision into a positive verdict (%j)', (raw) => {
+    const evidence = parseAssistantPayload(raw).evidence;
+    const html = renderToStaticMarkup(createElement(EvidenceDrawer, { id: 'test-evidence', evidence }));
+    expect(html).toContain('Retrieval evidence was not recorded for this answer.');
+    expect(html).not.toContain('Decision:');
+    expect(html).not.toContain('Fallback:');
+  });
+
+  it('still displays captured evidence decisions', () => {
+    const evidence = parseAssistantPayload(null).evidence;
+    const captured = {
+      ...evidence, receipt_id: 'fixture-receipt', backend_used: 'native',
+      retrieval_capability_decision: { ...evidence.retrieval_capability_decision, decision_reason: 'captured decision' },
+    };
+    const html = renderToStaticMarkup(createElement(EvidenceDrawer, { id: 'test-evidence', evidence: captured }));
+    expect(html).toContain('captured decision');
+    expect(html).not.toContain('Retrieval evidence was not recorded');
   });
 });

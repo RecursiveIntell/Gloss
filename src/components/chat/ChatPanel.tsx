@@ -803,6 +803,7 @@ const MessageRow = memo(function MessageRow({
   const parsedCitations = parsedPayload.citations;
   const evidence = parsedPayload.evidence;
   const evidenceOpen = expandedEvidence.has(msg.id);
+  const evidenceUncaptured = isUncapturedEvidence(evidence);
   const evidenceDegraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -885,7 +886,7 @@ const MessageRow = memo(function MessageRow({
                 aria-expanded={evidenceOpen}
                 aria-controls={`evidence-${msg.id}`}
               >
-                {evidenceDegraded ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
+                {evidenceDegraded || evidenceUncaptured ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
                 Evidence
                 {evidenceOpen ? (
                   <ChevronDown className="h-3 w-3" />
@@ -945,7 +946,19 @@ function StreamingMessage({ content }: { content: string }) {
 }
 
 
+function isUncapturedEvidence(evidence: ChatEvidenceDisclosure): boolean {
+  return evidence.receipt_id === "not recorded" && evidence.backend_requested === "unknown" &&
+    evidence.backend_used === "unknown" && evidence.retrieval_mode === "unknown";
+}
+
 export function EvidenceDrawer({ id, evidence }: { id: string; evidence: ChatEvidenceDisclosure }) {
+  if (isUncapturedEvidence(evidence)) {
+    return (
+      <div id={id} role="region" aria-label="Answer evidence" className="mt-2 rounded border border-border p-3 text-xs text-text-secondary">
+        Retrieval evidence was not recorded for this answer.
+      </div>
+    );
+  }
   const denseEngine = evidence.retrieval_outcome?.engines.find((engine) => engine.engine === "native_dense_hnsw");
   const degraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
   return (

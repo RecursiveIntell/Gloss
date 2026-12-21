@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useSettingsStore } from "../settingsStore";
 import * as api from "../../lib/tauri";
+import type { ModelRecord } from "../../lib/types";
 
 vi.mock("../../lib/tauri", () => ({
   getSettings: vi.fn(),
@@ -27,6 +28,7 @@ describe("settingsStore model readiness", () => {
     useSettingsStore.setState({
       providers: [],
       models: [],
+      modelsLoaded: false,
       settings: {},
       featureFlags: [],
       activeModel: "",
@@ -88,6 +90,43 @@ describe("settingsStore model readiness", () => {
 
     expect(useSettingsStore.getState().activeModel).toBe("qwen3.5:4b");
     expect(useSettingsStore.getState().selectionError).toBeNull();
+  });
+
+  it("keeps the latest catalog and selection status when reads finish out of order", async () => {
+    const model = { id: "shared", provider_id: "ollama", display_name: "Local", available: true, stale: false };
+    let finishOld!: (models: ModelRecord[]) => void;
+    vi.mocked(api.getAllModels)
+      .mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+      .mockResolvedValueOnce([model]);
+    useSettingsStore.setState({
+      activeModel: model.id,
+      settings: { default_provider: model.provider_id, default_model: model.id },
+    });
+    const first = useSettingsStore.getState().loadModels();
+    await useSettingsStore.getState().loadModels();
+    finishOld([{ ...model, provider_id: "openai" }]);
+    await first;
+    expect(useSettingsStore.getState().models).toEqual([model]);
+    expect(useSettingsStore.getState().selectionError).toBeNull();
+  });
+
+  it("stays busy until overlapping provider refreshes are both finished", async () => {
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    vi.mocked(api.refreshModels)
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = () => resolve([]); }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishSecond = () => resolve([]); }));
+    vi.mocked(api.getAllModels).mockResolvedValue([]);
+    const first = useSettingsStore.getState().refreshModels("ollama");
+    const second = useSettingsStore.getState().refreshModels("openai");
+    expect(useSettingsStore.getState().loading).toBe(true);
+    finishSecond();
+    await second;
+    const loadingWhileFirstIsPending = useSettingsStore.getState().loading;
+    finishFirst();
+    await first;
+    expect(loadingWhileFirstIsPending).toBe(true);
+    expect(useSettingsStore.getState().loading).toBe(false);
   });
 
   it("surfaces a stale selected model after refresh instead of treating it as chat-ready", async () => {

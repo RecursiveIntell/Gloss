@@ -663,7 +663,9 @@ fn publish_studio_export(path: &Path, bytes: &[u8]) -> Result<(), GlossError> {
     let mut staged = tempfile::NamedTempFile::new_in(directory)?;
     staged.write_all(bytes)?;
     staged.as_file().sync_all()?;
-    staged.persist_noclobber(path).map_err(|error| error.error)?;
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -1635,9 +1637,10 @@ mod tests {
             studio_export_payload(&first, first.raw_content.as_deref().unwrap()).unwrap();
         let second_payload =
             studio_export_payload(&second, second.raw_content.as_deref().unwrap()).unwrap();
-        let first_path = directory
-            .path()
-            .join(studio_export_filename(&first.output_type, uuid::Uuid::nil()));
+        let first_path = directory.path().join(studio_export_filename(
+            &first.output_type,
+            uuid::Uuid::nil(),
+        ));
         let second_path = directory.path().join(studio_export_filename(
             &second.output_type,
             uuid::Uuid::from_u128(1),
@@ -1646,7 +1649,10 @@ mod tests {
         publish_studio_export(&second_path, second_payload.as_bytes()).unwrap();
         assert!(publish_studio_export(&first_path, second_payload.as_bytes()).is_err());
         assert_eq!(std::fs::read_to_string(first_path).unwrap(), first_payload);
-        assert_eq!(std::fs::read_to_string(second_path).unwrap(), second_payload);
+        assert_eq!(
+            std::fs::read_to_string(second_path).unwrap(),
+            second_payload
+        );
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
     }
 

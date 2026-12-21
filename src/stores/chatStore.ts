@@ -340,18 +340,37 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       return;
     }
     try {
-      await api.stopChat(notebookId);
-      if (get().streamingMessageId !== requestedMessageId) return;
-      const { isStreaming, streamingMessageId, activeConversationId } = get();
-      if (!isStreaming || !streamingMessageId || !activeConversationId) return;
+      const receipt = await api.stopChat(notebookId);
+      const { isStreaming, streamingNotebookId, streamingMessageId, activeConversationId, streamingStatus } = get();
+      if (!isStreaming || streamingNotebookId !== notebookId || !streamingMessageId ||
+          streamingMessageId !== requestedMessageId) return;
+      const attempt = receipt.cancellation_requested && receipt.attempts.find((item) =>
+        item.message_id === streamingMessageId &&
+        (!streamingStatus?.attempt_id || item.attempt_id === streamingStatus.attempt_id));
+      if (!attempt) {
+        // The attempt may have finished before Stop reached the backend.
+        // Read canonical progress rather than claiming an unaccepted stop.
+        const conversationId = streamingStatus?.conversation_id ??
+          (useNotebookStore.getState().activeNotebookId === notebookId ? activeConversationId : null);
+        if (conversationId) {
+          try {
+            await get().replayChatEvents(notebookId, conversationId);
+          } catch (error) {
+            console.warn('Could not replay chat after an unacknowledged cancellation:', error);
+          }
+          await get().rehydrateConversation(notebookId, conversationId);
+        }
+        return;
+      }
       // The command only acknowledges a cancellation request. The backend
       // stream task is authoritative for terminal cleanup via chat:cancelled,
       // chat:error, or chat:done.
       set({
         streamingStatus: {
           notebook_id: notebookId,
-          conversation_id: activeConversationId,
+          conversation_id: attempt.conversation_id,
           message_id: streamingMessageId,
+          attempt_id: attempt.attempt_id,
           phase: 'cancelling',
           message: 'Cancellation requested',
           elapsed_ms: 0,
@@ -531,6 +550,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       (streamingMessageId && streamingMessageId === payload.message_id) ||
       pendingMessageIds[payload.message_id];
     if (!accepted) return;
+    const current = get().streamingStatus;
+    if (current?.phase === 'cancelling' && current.message_id === payload.message_id) return;
     set({ streamingStatus: payload });
   },
 

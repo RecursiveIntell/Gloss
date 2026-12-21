@@ -7,6 +7,7 @@ import { refreshNotebookList } from './notebookRefresh';
 import { useNotebookStore } from './notebookStore';
 
 const SELECTION_PERSIST_DEBOUNCE_MS = 350;
+let statsRead = 0;
 const persistSelectedSourcesTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const persistSelectedSourcesInFlight = new Set<string>();
 const persistSelectedSourcesPending = new Map<string, string[]>();
@@ -524,11 +525,16 @@ export const useSourceStore = create<SourceStore>((set, get) => ({
   },
 
   loadStats: async (notebookId) => {
+    const isCurrentNotebook = () =>
+      get().loadedNotebookId === notebookId && useNotebookStore.getState().activeNotebookId === notebookId;
+    if (!isCurrentNotebook()) return;
+    const read = ++statsRead;
+    const { loadEpoch } = get();
     try {
       const stats = await api.getNotebookStats(notebookId);
-      if (get().loadedNotebookId !== notebookId || useNotebookStore.getState().activeNotebookId !== notebookId) {
-        return;
-      }
+      // A count can only qualify the list generation that was active when
+      // the request started. Reset also advances the list generation.
+      if (read !== statsRead || get().loadEpoch !== loadEpoch || !isCurrentNotebook()) return;
       set((state) => ({
         stats,
         sourceListStatus:

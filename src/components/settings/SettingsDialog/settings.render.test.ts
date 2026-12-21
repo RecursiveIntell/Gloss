@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SettingsDialog } from './index';
+import { ProviderSection, SettingsDialog } from './index';
 import { StatusBar } from '../../layout/StatusBar';
 import * as api from '../../../lib/tauri';
 import type {
@@ -486,6 +486,60 @@ describe('status bar diagnostic projections', () => {
     expect(bounded).not.toContain('x'.repeat(501));
     fixture.embeddingEvent!({ state: 'ready', message: 'ready' });
     expect(renderStatus().html).not.toContain('Embedding error:');
+  });
+});
+
+describe('provider connection testing', () => {
+  it('requires an explicit save before testing an edited credential', async () => {
+    let storedKey = 'synthetic-existing-key';
+    const onSave = vi.fn(async (updates: Record<string, string>) => {
+      storedKey = updates.openai_api_key ?? storedKey;
+    });
+    fixture.settings.testProvider = vi.fn(async () => storedKey === 'synthetic-existing-key');
+    const renderProvider = () => {
+      hooks.enabled = true; hooks.index = 0; hooks.effects = [];
+      try {
+        return ProviderSection({
+          id: 'openai', label: 'OpenAI', urlKey: 'openai_base_url', urlDefault: 'https://example.test',
+          apiKeyKey: 'openai_api_key', settings: { openai_api_key_configured: '1' }, onSave,
+        });
+      } finally { hooks.enabled = false; }
+    };
+    const testControl = (tree: ReactNode) => {
+      const row = find(tree, props => Array.isArray(props.children)
+        && props.children.some((child: ReactNode) => isValidElement<{children: ReactNode}>(child)
+          && child.type === 'p' && child.props.children === 'OpenAI'));
+      return find(row, props => typeof props.onClick === 'function');
+    };
+
+    const initial = renderProvider();
+    expect(testControl(initial).props.disabled).toBe(false);
+    await testControl(initial).props.onClick();
+    expect(fixture.settings.testProvider).toHaveBeenCalledExactlyOnceWith('openai');
+    expect(onSave).not.toHaveBeenCalled();
+
+    const key = find(renderProvider(), props => props['aria-label'] === 'OpenAI API key');
+    key.props.onChange({ target: { value: 'synthetic-replacement-key' } });
+    const edited = renderProvider();
+    const test = testControl(edited);
+    await test.props.onClick(); // The action itself must also refuse a dirty draft.
+    expect(storedKey).toBe('synthetic-existing-key');
+    expect(test.props.disabled).toBe(true);
+    expect(renderToStaticMarkup(edited)).toContain('Save your changes before testing');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(fixture.settings.testProvider).toHaveBeenCalledTimes(1);
+
+    const save = find(edited, props => props.onClick && props.children === 'Save');
+    save.props.onClick();
+    await flush();
+    const savedTest = testControl(renderProvider());
+    expect(savedTest.props.disabled).toBe(false);
+    await savedTest.props.onClick();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      openai_base_url: 'https://example.test', openai_api_key: 'synthetic-replacement-key',
+    });
+    expect(fixture.settings.testProvider).toHaveBeenCalledTimes(2);
+    expect(fixture.addToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error', title: 'OpenAI Failed' }));
   });
 });
 

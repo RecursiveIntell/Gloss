@@ -137,7 +137,7 @@ The following are source-declared paths. They are covered by the repository's bu
 - Isolated notebook directories containing source files, SQLite state, conversations, notes, vector artifacts, and receipts.
 - Source-declared ingestion paths include individual files, folders, pasted text, URLs, public YouTube caption tracks, images, audio, video, and documents.
 - Source lifecycle, extraction/chunking state, background jobs, failed-import review, retry, quarantine, and deletion.
-- Portable `.glosspkg.tar.gz` notebook archives use a consistent SQLite snapshot, including committed WAL data, and verify the complete payload inventory with per-file SHA-256 hashes.
+- Portable `.glosspkg.tar.gz` notebook archives use a consistent SQLite snapshot, including committed WAL data, and verify the complete payload inventory with per-file SHA-256 hashes. The export never overwrites an existing file. If the destination cannot publish the completed archive without replacement, choose another folder. For archive receipts, use `archive_path`; the manifest is `manifest.json` inside the archive, not a separate file at the staging path.
 - Exported source assets must have a canonical owner in that database snapshot. Leftover deleted files and unregistered imports remain local; packages with unowned source payloads are rejected.
 - Restored notebooks retain canonical content, conversations, notes and citations.  Dense and semantic projections are marked for rebuild rather than reused under a new notebook identity.
 - Notebook deletion removes the registry entry after moving its data to a sibling `.deleted-<notebook-id>` recovery directory.  There is no automatic purge or restore UI; export first when you need a portable backup.

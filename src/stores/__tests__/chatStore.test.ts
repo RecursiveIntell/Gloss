@@ -584,6 +584,10 @@ describe('chatStore', () => {
 
   it('stopStreaming keeps the stream pending until chat:cancelled is observed', async () => {
     const msgId = 'msg-assistant-2';
+    vi.mocked(api.stopChat).mockResolvedValueOnce({
+      cancellation_requested: true,
+      attempts: [{ attempt_id: 'cancel-attempt', conversation_id: 'conv-1', message_id: msgId }],
+    });
 
     useChatStore.setState({
       isStreaming: true,
@@ -602,6 +606,13 @@ describe('chatStore', () => {
     expect(afterAcknowledgement.streamingNotebookId).toBe('nb-1');
     expect(afterAcknowledgement.streamingMessageId).toBe(msgId);
     expect(afterAcknowledgement.streamingStatus?.phase).toBe('cancelling');
+    useChatStore.getState().setStreamingStatus({
+      notebook_id: 'nb-1', conversation_id: 'conv-1', message_id: msgId,
+      attempt_id: 'cancel-attempt', phase: 'first_token_wait',
+      message: 'Waiting for first token', elapsed_ms: 1200, truncated: false,
+    });
+    expect(useChatStore.getState().streamingStatus?.phase).toBe('cancelling');
+
 
     useChatStore.getState().handleChatCancelled('nb-1', 'conv-1', msgId, 'Cancelled by user');
 
@@ -610,6 +621,27 @@ describe('chatStore', () => {
     expect(afterTerminalEvent.streamingError).toBe('Cancelled by user');
     expect(afterTerminalEvent.streamingNotebookId).toBeNull();
     expect(afterTerminalEvent.streamingMessageId).toBeNull();
+  });
+
+  it.each([
+    { cancellation_requested: false, attempts: [] },
+    { cancellation_requested: true, attempts: [
+      { attempt_id: 'another-attempt', conversation_id: 'conv-other', message_id: 'other-message' },
+    ] },
+  ])('does not claim cancellation without a receipt for the visible attempt: %j', async (receipt) => {
+    vi.mocked(api.stopChat).mockResolvedValueOnce(receipt);
+    vi.mocked(api.getChatEventsSince).mockResolvedValueOnce([]);
+    useNotebookStore.setState({ activeNotebookId: 'nb-1' });
+    useChatStore.setState({
+      isStreaming: true, streamingNotebookId: 'nb-1', streamingMessageId: 'msg-visible',
+      activeConversationId: 'conv-1', pendingMessageIds: { 'msg-visible': true },
+    });
+
+    await useChatStore.getState().stopStreaming('nb-1');
+
+    expect(useChatStore.getState().streamingStatus?.phase).not.toBe('cancelling');
+    expect(api.getChatEventsSince).toHaveBeenCalledWith('nb-1', 'conv-1', 0);
+    expect(useChatStore.getState().isStreaming).toBe(true);
   });
 
   it('stopStreaming reports a cancellation request failure as an error terminal state', async () => {

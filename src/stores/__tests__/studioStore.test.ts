@@ -77,6 +77,27 @@ describe("studioStore", () => {
     expect(useStudioStore.getState().generationPhase).toBe("cancelling");
   });
 
+  it("keeps an accepted cancellation visible when the first-token timer fires", async () => {
+    vi.useFakeTimers();
+    let finish!: (value: StudioOutput) => void;
+    vi.mocked(api.generateStudioOutput).mockImplementationOnce(
+      () => new Promise((resolve) => { finish = resolve; }),
+    );
+    const store = useStudioStore.getState();
+    const generating = store.generateOutput("nb-1", "summary", [], 8);
+    try {
+      await expect(store.cancelGeneration("nb-1")).resolves.toBe(true);
+      expect(useStudioStore.getState().generationPhase).toBe("cancelling");
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(useStudioStore.getState().generationPhase).toBe("cancelling");
+    } finally {
+      finish(output);
+      await generating;
+      vi.useRealTimers();
+    }
+    expect(useStudioStore.getState().generationPhase).toBe("idle");
+  });
+
   it("keeps notebook generations independent and ignores a late A result after B activation", async () => {
     let resolveA!: (value: StudioOutput) => void;
     let resolveB!: (value: StudioOutput) => void;

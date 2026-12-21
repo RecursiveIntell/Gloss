@@ -120,7 +120,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         set({ generationPhase: "provider_start" });
         firstTokenTimer = globalThis.setTimeout(() => {
           set((state) =>
-            state.activeGeneration?.attemptId === attemptId
+            state.activeGeneration?.attemptId === attemptId && state.generationPhase === "provider_start"
               ? { generationPhase: "first_token_wait" }
               : {}
           );

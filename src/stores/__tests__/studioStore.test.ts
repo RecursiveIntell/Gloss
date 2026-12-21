@@ -117,6 +117,24 @@ describe("studioStore", () => {
     expect(useStudioStore.getState().outputs.map((item) => item.id)).toEqual(["b-output"]);
   });
 
+  it("keeps a successful export receipt when refreshing the output list fails", async () => {
+    const receipt = {
+      schema: "StudioExportReceiptV1" as const, receipt_id: "studio-export-fixture",
+      output_id: output.id, output_type: "summary", notebook_id: "nb-1", format: "json" as const,
+      file_path: "exports/studio/summary-fixture.studio.json", file_path_redacted: "fixture",
+      bytes_written: 7, sha256: "fixture-digest", recorded_utc: "2026-05-26T00:00:00Z",
+    };
+    useStudioStore.setState({ outputs: [output], activeOutputId: output.id });
+    vi.mocked(api.exportStudioOutput).mockResolvedValueOnce(receipt);
+    vi.mocked(api.listStudioOutputs).mockRejectedValueOnce(new Error("temporarily offline"));
+
+    await expect(useStudioStore.getState().exportOutput("nb-1", output.id)).resolves.toEqual(receipt);
+    expect(useStudioStore.getState()).toMatchObject({
+      lastExportReceipt: receipt, status: "idle", outputs: [{ id: output.id, file_path: receipt.file_path }],
+    });
+    expect(useStudioStore.getState().error).toContain("Export saved");
+  });
+
   it("resets output selection and export receipt on notebook activation", async () => {
     useStudioStore.setState({ activeOutputId: "old", lastExportReceipt: { schema: "StudioExportReceiptV1", receipt_id: "r", output_id: "old", output_type: "summary", notebook_id: "nb-a", format: "json", file_path: "x", file_path_redacted: "x", bytes_written: 1, sha256: "sha", recorded_utc: "now" } });
     vi.mocked(api.listStudioOutputs).mockResolvedValueOnce([]);

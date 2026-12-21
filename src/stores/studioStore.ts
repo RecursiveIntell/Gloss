@@ -193,7 +193,21 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set({ status: "exporting", error: null });
     try {
       const receipt = await api.exportStudioOutput(notebookId, outputId);
-      const outputs = await api.listStudioOutputs(notebookId);
+      if (!owns()) return receipt;
+      let outputs: StudioOutput[];
+      try {
+        outputs = await api.listStudioOutputs(notebookId);
+      } catch (error) {
+        if (owns()) set((state) => ({
+          outputs: state.outputs.map((output) =>
+            output.id === outputId ? { ...output, file_path: receipt.file_path } : output
+          ),
+          status: "idle",
+          lastExportReceipt: receipt,
+          error: `Export saved, but the output list could not refresh: ${error instanceof Error ? error.message : String(error)}`,
+        }));
+        return receipt;
+      }
       if (!owns()) return receipt;
       set({
         outputs,

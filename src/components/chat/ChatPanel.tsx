@@ -76,6 +76,11 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
   const activeModel = useSettingsStore((s: SettingsStoreState) => s.activeModel);
   const models = useSettingsStore((s: SettingsStoreState) => s.models);
   const settings = useSettingsStore((s: SettingsStoreState) => s.settings);
+  const cloudProvider = settings.default_provider === "openai" ? "OpenAI"
+    : settings.default_provider === "anthropic" ? "Anthropic"
+    : settings.default_provider === "gemini" ? "Google Gemini"
+    : settings.default_provider === "grok" ? "Grok" : null;
+  const providerNoticeId = cloudProvider ? "gloss-chat-provider-notice" : undefined;
   const refreshModels = useSettingsStore((s: SettingsStoreState) => s.refreshModels);
   const modelsLoading = useSettingsStore((s: SettingsStoreState) => s.loading);
   const getSourceScope = useSourceStore((s) => s.getSourceScope);
@@ -672,12 +677,17 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
               <button type="button" className="text-text-muted hover:text-text" onClick={() => setDraft({ ...emptyDraft })}>Cancel</button>
             </div>
           )}
+          {cloudProvider && (
+            <p id={providerNoticeId} className="mb-1.5 px-1 text-xs text-text-secondary">
+              {`Sending uses the configured ${cloudProvider} endpoint. Your message and any included notebook context leave this device.`}
+            </p>
+          )}
           <div className="gloss-input-shell flex w-full items-end gap-2 p-2 pl-3">
             <textarea
               id="gloss-chat-composer"
               rows={1}
               aria-label="Chat message"
-              aria-describedby="gloss-chat-shortcuts"
+              aria-describedby={providerNoticeId ? `gloss-chat-shortcuts ${providerNoticeId}` : "gloss-chat-shortcuts"}
               value={input}
               onChange={(e) => {
                 const value = e.target.value;
@@ -700,6 +710,7 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
               className={`gloss-send-btn ${isStreaming ? "gloss-send-btn-stop" : ""}`}
               title={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send"}
               aria-label={isStreaming ? "Stop generation" : editingUserMessageId ? "Rerun edited message" : "Send message"}
+              aria-describedby={isStreaming ? undefined : providerNoticeId}
             >
               {isStreaming ? <Square className="h-3.5 w-3.5 fill-current" /> : <ArrowUp className="h-4 w-4" />}
             </button>
@@ -803,6 +814,7 @@ const MessageRow = memo(function MessageRow({
   const parsedCitations = parsedPayload.citations;
   const evidence = parsedPayload.evidence;
   const evidenceOpen = expandedEvidence.has(msg.id);
+  const evidenceUncaptured = isUncapturedEvidence(evidence);
   const evidenceDegraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -885,7 +897,7 @@ const MessageRow = memo(function MessageRow({
                 aria-expanded={evidenceOpen}
                 aria-controls={`evidence-${msg.id}`}
               >
-                {evidenceDegraded ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
+                {evidenceDegraded || evidenceUncaptured ? <ShieldAlert className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
                 Evidence
                 {evidenceOpen ? (
                   <ChevronDown className="h-3 w-3" />
@@ -945,7 +957,19 @@ function StreamingMessage({ content }: { content: string }) {
 }
 
 
+function isUncapturedEvidence(evidence: ChatEvidenceDisclosure): boolean {
+  return evidence.receipt_id === "not recorded" && evidence.backend_requested === "unknown" &&
+    evidence.backend_used === "unknown" && evidence.retrieval_mode === "unknown";
+}
+
 export function EvidenceDrawer({ id, evidence }: { id: string; evidence: ChatEvidenceDisclosure }) {
+  if (isUncapturedEvidence(evidence)) {
+    return (
+      <div id={id} role="region" aria-label="Answer evidence" className="mt-2 rounded border border-border p-3 text-xs text-text-secondary">
+        Retrieval evidence was not recorded for this answer.
+      </div>
+    );
+  }
   const denseEngine = evidence.retrieval_outcome?.engines.find((engine) => engine.engine === "native_dense_hnsw");
   const degraded = evidence.fallback_used || evidence.degradation_markers.length > 0 || evidence.citation_invalid_count > 0;
   return (

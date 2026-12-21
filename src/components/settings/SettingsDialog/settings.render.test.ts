@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SettingsDialog } from './index';
+import { ProviderSection, SettingsDialog } from './index';
 import { StatusBar } from '../../layout/StatusBar';
 import * as api from '../../../lib/tauri';
 import type {
@@ -81,7 +81,7 @@ vi.mock('../../../lib/events', () => ({ onEmbeddingModelStatus: (callback: typeo
 } }));
 vi.mock('../../../lib/tauri', () => ({
   memoryBackendStatus: vi.fn(), semanticMemoryLinkStatus: vi.fn(), getSemanticMemoryProfileStatus: vi.fn(),
-  semanticMemoryBackfillNotebook: vi.fn(),
+  semanticMemoryBackfillNotebook: vi.fn(), openProviderConsole: vi.fn(),
 }));
 
 const memory = (overrides: Partial<MemoryBackendStatus> = {}): MemoryBackendStatus => ({
@@ -486,6 +486,118 @@ describe('status bar diagnostic projections', () => {
     expect(bounded).not.toContain('x'.repeat(501));
     fixture.embeddingEvent!({ state: 'ready', message: 'ready' });
     expect(renderStatus().html).not.toContain('Embedding error:');
+  });
+});
+
+describe('provider connection testing', () => {
+  it.each([['gemini', 'Google Gemini'], ['grok', 'Grok']])(
+    'keeps the fixed %s endpoint and does not test or discover until a key is saved',
+    async (id, label) => {
+      const keyName = `${id}_api_key`;
+      const settings: Record<string, string> = {};
+      const onSave = vi.fn(async () => { settings[`${keyName}_configured`] = '1'; });
+      fixture.settings.testProvider = vi.fn(async () => true);
+      fixture.settings.refreshModels = vi.fn(async () => undefined);
+      vi.mocked(api.openProviderConsole).mockResolvedValue(undefined);
+
+      const renderProvider = () => {
+        hooks.enabled = true; hooks.index = 0; hooks.effects = [];
+        try {
+          return ProviderSection({
+            id, label, urlKey: `${id}_base_url`, urlDefault: 'https://example.test',
+            fixedEndpoint: true, apiKeyKey: keyName, settings, onSave,
+          });
+        } finally { hooks.enabled = false; }
+      };
+      const testButton = (tree: ReactNode) => {
+        const row = find(tree, props => Array.isArray(props.children)
+          && props.children.some((child: ReactNode) => isValidElement<{children: ReactNode}>(child)
+            && child.type === 'p' && child.props.children === label));
+        return find(row, props => typeof props.onClick === 'function');
+      };
+
+      const initial = renderProvider();
+      expect(find(initial, props => props['aria-label'] === `${label} server URL`)).toBeUndefined();
+      find(initial, props => props.type === 'button' && typeof props.onClick === 'function').props.onClick();
+      await flush();
+      expect(api.openProviderConsole).toHaveBeenCalledExactlyOnceWith(id);
+      expect(testButton(initial).props.disabled).toBe(true);
+      await testButton(initial).props.onClick();
+
+      find(initial, props => props['aria-label'] === `${label} API key`).props.onChange({
+        target: { value: '  synthetic-key  ' },
+      });
+      const draft = renderProvider();
+      expect(testButton(draft).props.disabled).toBe(true);
+      await testButton(draft).props.onClick();
+      expect(fixture.settings.testProvider).not.toHaveBeenCalled();
+      expect(fixture.settings.refreshModels).not.toHaveBeenCalled();
+      expect(onSave).not.toHaveBeenCalled();
+
+      find(draft, props => props.onClick && props.children === 'Save').props.onClick();
+      await flush();
+      expect(onSave).toHaveBeenCalledExactlyOnceWith({ [keyName]: 'synthetic-key' });
+      const saved = testButton(renderProvider());
+      expect(saved.props.disabled).toBe(false);
+      await saved.props.onClick();
+      expect(fixture.settings.testProvider).toHaveBeenCalledExactlyOnceWith(id);
+      expect(fixture.settings.refreshModels).toHaveBeenCalledExactlyOnceWith(id);
+    },
+  );
+
+  it('requires an explicit save before testing an edited credential', async () => {
+    let storedKey = 'synthetic-existing-key';
+    const onSave = vi.fn(async (updates: Record<string, string>) => {
+      storedKey = updates.openai_api_key ?? storedKey;
+    });
+    fixture.settings.testProvider = vi.fn(async () => storedKey === 'synthetic-existing-key');
+    fixture.settings.refreshModels = vi.fn(async () => undefined);
+    const renderProvider = () => {
+      hooks.enabled = true; hooks.index = 0; hooks.effects = [];
+      try {
+        return ProviderSection({
+          id: 'openai', label: 'OpenAI', urlKey: 'openai_base_url', urlDefault: 'https://example.test',
+          apiKeyKey: 'openai_api_key', settings: { openai_api_key_configured: '1' }, onSave,
+        });
+      } finally { hooks.enabled = false; }
+    };
+    const testControl = (tree: ReactNode) => {
+      const row = find(tree, props => Array.isArray(props.children)
+        && props.children.some((child: ReactNode) => isValidElement<{children: ReactNode}>(child)
+          && child.type === 'p' && child.props.children === 'OpenAI'));
+      return find(row, props => typeof props.onClick === 'function');
+    };
+
+    const initial = renderProvider();
+    expect(testControl(initial).props.disabled).toBe(false);
+    await testControl(initial).props.onClick();
+    expect(fixture.settings.testProvider).toHaveBeenCalledExactlyOnceWith('openai');
+    expect(fixture.settings.refreshModels).toHaveBeenCalledExactlyOnceWith('openai');
+    expect(onSave).not.toHaveBeenCalled();
+
+    const key = find(renderProvider(), props => props['aria-label'] === 'OpenAI API key');
+    key.props.onChange({ target: { value: 'synthetic-replacement-key' } });
+    const edited = renderProvider();
+    const test = testControl(edited);
+    await test.props.onClick(); // The action itself must also refuse a dirty draft.
+    expect(storedKey).toBe('synthetic-existing-key');
+    expect(test.props.disabled).toBe(true);
+    expect(renderToStaticMarkup(edited)).toContain('Save your changes before testing');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(fixture.settings.testProvider).toHaveBeenCalledTimes(1);
+
+    const save = find(edited, props => props.onClick && props.children === 'Save');
+    save.props.onClick();
+    await flush();
+    const savedTest = testControl(renderProvider());
+    expect(savedTest.props.disabled).toBe(false);
+    await savedTest.props.onClick();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      openai_base_url: 'https://example.test', openai_api_key: 'synthetic-replacement-key',
+    });
+    expect(fixture.settings.testProvider).toHaveBeenCalledTimes(2);
+    expect(fixture.settings.refreshModels).toHaveBeenCalledTimes(1);
+    expect(fixture.addToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'error', title: 'OpenAI Failed' }));
   });
 });
 

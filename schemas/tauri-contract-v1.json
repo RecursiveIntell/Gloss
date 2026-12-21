@@ -716,6 +716,21 @@
       },
       "response_family": "NativeDenseRebuildReceipt"
     },
+    "open_provider_console": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "openProviderConsole",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": [
+          "id"
+        ]
+      },
+      "response_family": "void"
+    },
     "pause_summaries": {
       "registered": true,
       "definition": "src-tauri/src/commands/sources/mod.rs",
@@ -749,7 +764,7 @@
       "definition": "src-tauri/src/commands/settings.rs",
       "error_family": "GlossError",
       "wrapper": "refreshModels",
-      "caller_count": 3,
+      "caller_count": 4,
       "operator_only": false,
       "request": {
         "casing": "camelCase",

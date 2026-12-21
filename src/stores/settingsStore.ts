@@ -5,6 +5,8 @@ import { useToastStore } from './toastStore';
 
 let settingsWriteTail: Promise<void> = Promise.resolve();
 let startupReadiness: Promise<void> | null = null;
+let modelCatalogRead = 0;
+let modelRefreshesInFlight = 0;
 
 export function findSelectedModel(models: ModelRecord[], providerId: string | null | undefined, modelId: string): ModelRecord | undefined {
   if (!providerId || !modelId) return undefined;
@@ -103,18 +105,22 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   loadModels: async () => {
+    // A slower snapshot must not replace a catalog read requested after it.
+    const read = ++modelCatalogRead;
     try {
       const models = await api.getAllModels();
+      if (read !== modelCatalogRead) return;
       const selectionError = selectionReadiness({ ...get().settings, default_model: get().activeModel }, models, true);
       set({ models, modelsLoaded: true, selectionError });
     } catch (e) {
+      if (read !== modelCatalogRead) return;
       console.warn('Failed to load models:', e);
       useToastStore.getState().addToast({ type: 'error', title: 'Load Failed', message: 'Failed to load models', duration: 5000 });
     }
   },
 
   refreshModels: async (providerId) => {
-    set({ loading: true });
+    if (++modelRefreshesInFlight === 1) set({ loading: true });
     try {
       await api.refreshModels(providerId);
       await get().loadModels();
@@ -122,7 +128,7 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       console.warn('Failed to refresh models:', e);
       useToastStore.getState().addToast({ type: 'error', title: 'Refresh Failed', message: 'Failed to refresh models', duration: 5000 });
     } finally {
-      set({ loading: false });
+      if (--modelRefreshesInFlight === 0) set({ loading: false });
     }
   },
 

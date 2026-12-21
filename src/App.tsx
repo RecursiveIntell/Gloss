@@ -230,12 +230,12 @@ export function App() {
           statsDebounceRef.current = null;
           const nbId = useNotebookStore.getState().activeNotebookId;
           if (nbId) {
-            useSourceStore.getState().loadStats(nbId);
             // Final source status is emitted after dense indexing and optional
             // semantic projection. Re-read the canonical source projection so
             // the card does not remain stuck on "dense missing"/"projection
             // disabled" after the backend has completed successfully.
             useSourceStore.getState().loadSources(nbId);
+            useSourceStore.getState().loadStats(nbId);
           }
         }, 1000);
       }
@@ -276,8 +276,8 @@ export function App() {
         batchCreatedDebounceRef.current = setTimeout(() => {
           batchCreatedDebounceRef.current = null;
           void useNotebookStore.getState().loadNotebooks();
-          useSourceStore.getState().loadStats(nbId);
           useSourceStore.getState().loadSources(nbId);
+          useSourceStore.getState().loadStats(nbId);
         }, 500);
       }
     }));

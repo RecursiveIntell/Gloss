@@ -1,11 +1,13 @@
 # Connecting cloud providers
 
 In **Settings → Providers**, select **Get [provider] API key**. Sign in to the
-provider in the system browser, create an API key, paste it into Gloss and
-select **Test**. A successful connection test requests model discovery; it is
+provider in the system browser, create an API key, paste it into Gloss, then
+select **Save** before **Test saved connection**. A successful connection test
+requests model discovery from that provider only; it is
 not a guarantee that every listed model can serve a chat. Select the chat model
 explicitly. Cloud requests use the selected API provider's terms and billing,
-not necessarily the user's chat subscription.
+not necessarily the user's chat subscription. The chat composer discloses that
+your message and any included notebook context will leave this device.
 
 Google Gemini and Grok are disabled until configured. Their keys are stored
 separately in the existing local secret store. That store protects against

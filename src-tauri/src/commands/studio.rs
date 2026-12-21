@@ -14,6 +14,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -593,10 +594,11 @@ pub async fn export_studio_output(
             })?;
         let export_dir = nb_dir.join("exports").join("studio");
         std::fs::create_dir_all(&export_dir)?;
-        let filename = studio_export_filename(&output);
+        let export_id = uuid::Uuid::new_v4();
+        let filename = studio_export_filename(&output.output_type, export_id);
         let export_path = export_dir.join(&filename);
         let payload = studio_export_payload(&output, raw_content)?;
-        std::fs::write(&export_path, payload.as_bytes())?;
+        publish_studio_export(&export_path, payload.as_bytes())?;
         let (bytes_written, digest) = studio_export_metrics(payload.as_bytes());
         let relative_path = Path::new("exports")
             .join("studio")
@@ -606,7 +608,7 @@ pub async fn export_studio_output(
         db.update_studio_output_file_path(&output.id, &relative_path)?;
         Ok(StudioExportReceipt {
             schema: "StudioExportReceiptV1",
-            receipt_id: format!("studio-export-{}", uuid::Uuid::new_v4()),
+            receipt_id: format!("studio-export-{export_id}"),
             output_id: output.id,
             output_type: output.output_type,
             notebook_id: receipt_notebook_id,
@@ -645,13 +647,26 @@ fn studio_output_view(output: StudioOutput) -> Result<StudioOutputView, GlossErr
     })
 }
 
-fn studio_export_filename(output: &StudioOutput) -> String {
-    let short_id = output.id.chars().take(12).collect::<String>();
-    format!(
-        "{}-{}.studio.json",
-        sanitize_export_component(&output.output_type),
-        short_id
-    )
+// An export file belongs to its receipt, not to a possibly repeated output ID.
+fn studio_export_filename(output_type: &str, export_id: uuid::Uuid) -> String {
+    let kind = sanitize_export_component(output_type)
+        .chars()
+        .take(32)
+        .collect::<String>();
+    format!("{kind}-{export_id}.studio.json")
+}
+
+fn publish_studio_export(path: &Path, bytes: &[u8]) -> Result<(), GlossError> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| GlossError::Config("Studio export has no parent directory".into()))?;
+    let mut staged = tempfile::NamedTempFile::new_in(directory)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn sanitize_export_component(value: &str) -> String {
@@ -1604,11 +1619,41 @@ mod tests {
 
     #[test]
     fn studio_export_filename_is_bounded_and_safe() {
-        let output = output_for_export();
+        let id = uuid::Uuid::nil();
         assert_eq!(
-            studio_export_filename(&output),
-            "compare-table-studio-artif.studio.json"
+            studio_export_filename("compare table", id),
+            "compare-table-00000000-0000-0000-0000-000000000000.studio.json"
         );
+        assert!(studio_export_filename(&"x/".repeat(100), id).len() < 90);
+    }
+
+    #[test]
+    fn studio_exports_keep_separate_bytes_and_never_replace_an_existing_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = output_for_export();
+        let mut second = output_for_export();
+        second.id.push_str("-another-full-id");
+        let first_payload =
+            studio_export_payload(&first, first.raw_content.as_deref().unwrap()).unwrap();
+        let second_payload =
+            studio_export_payload(&second, second.raw_content.as_deref().unwrap()).unwrap();
+        let first_path = directory.path().join(studio_export_filename(
+            &first.output_type,
+            uuid::Uuid::nil(),
+        ));
+        let second_path = directory.path().join(studio_export_filename(
+            &second.output_type,
+            uuid::Uuid::from_u128(1),
+        ));
+        publish_studio_export(&first_path, first_payload.as_bytes()).unwrap();
+        publish_studio_export(&second_path, second_payload.as_bytes()).unwrap();
+        assert!(publish_studio_export(&first_path, second_payload.as_bytes()).is_err());
+        assert_eq!(std::fs::read_to_string(first_path).unwrap(), first_payload);
+        assert_eq!(
+            std::fs::read_to_string(second_path).unwrap(),
+            second_payload
+        );
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
     }
 
     #[test]

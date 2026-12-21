@@ -811,7 +811,12 @@ pub fn build_provider(config: &ProviderConfig) -> Result<Box<dyn LlmProvider>, G
                     )
                 })?;
             match config.provider_type {
-                ProviderType::OpenAI | ProviderType::Gemini | ProviderType::Grok => {
+                ProviderType::OpenAI => Ok(Box::new(openai::OpenAIProvider::new(
+                    &config.base_url,
+                    api_key,
+                    shared_client.clone(),
+                ))),
+                ProviderType::Gemini | ProviderType::Grok => {
                     Ok(Box::new(openai::OpenAIProvider::compatible(
                         config.provider_type,
                         &config.base_url,

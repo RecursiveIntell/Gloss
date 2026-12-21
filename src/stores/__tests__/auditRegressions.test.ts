@@ -57,6 +57,10 @@ describe('audit regressions: asynchronous ownership', () => {
     vi.mocked(api.sendMessage).mockImplementationOnce(async (...args) => args[5]!);
     await useChatStore.getState().sendMessage('nb-1', 'sent', { kind: 'none' }, 'model');
     const id = useChatStore.getState().streamingMessageId!;
+    vi.mocked(api.stopChat).mockResolvedValueOnce({
+      cancellation_requested: true,
+      attempts: [{ attempt_id: 'attempt', conversation_id: 'conv-1', message_id: id }],
+    });
     await useChatStore.getState().stopStreaming('nb-1');
     expect(api.stopChat).toHaveBeenCalledExactlyOnceWith('nb-1');
     expect(useChatStore.getState().isStreaming).toBe(true);

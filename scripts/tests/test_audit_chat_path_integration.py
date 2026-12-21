@@ -77,10 +77,14 @@ class ChatPathIntegrationAuditTests(unittest.TestCase):
         audit = load_audit_module()
         root = self.make_repo_copy()
         store = root / "src/stores/chatStore.ts"
-        store.write_text(store.read_text(encoding="utf-8").replace(
-            "      return;\n    }\n    try {\n      await api.stopChat",
-            "    }\n    try {\n      await api.stopChat", 1,
-        ), encoding="utf-8")
+        source = store.read_text(encoding="utf-8")
+        guard = "if (requestedMessageId && get().preparingMessageId === requestedMessageId) {"
+        start = source.index(guard)
+        end = source.index("\n    }", start)
+        original = source[start:end]
+        self.assertEqual(original.count("      return;"), 1)
+        mutated = original.replace("      return;", "", 1)
+        store.write_text(source[:start] + mutated + source[end:], encoding="utf-8")
         errors = audit.audit(root)
         self.assertTrue(any("must return synchronously" in error for error in errors), errors)
 

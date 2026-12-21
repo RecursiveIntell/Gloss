@@ -120,7 +120,7 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
         set({ generationPhase: "provider_start" });
         firstTokenTimer = globalThis.setTimeout(() => {
           set((state) =>
-            state.activeGeneration?.attemptId === attemptId
+            state.activeGeneration?.attemptId === attemptId && state.generationPhase === "provider_start"
               ? { generationPhase: "first_token_wait" }
               : {}
           );
@@ -152,7 +152,11 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
           globalThis.clearTimeout(firstTokenTimer);
         }
         const message = error instanceof Error ? error.message : String(error);
-        const cancelled = message.toLowerCase().includes("cancelled");
+        // The native Studio error has two terminal forms, both bound to
+        // this attempt. Other failures can mention cancellation in their text.
+        const terminal = `Studio generation cancelled: attempt_id=${attemptId}`;
+        const cancelled = message === `Studio error (runtime): ${terminal}`
+          || message === `Studio error (${outputType}): ${terminal}`;
         if (get().loadedNotebookId === notebookId && get().activeGeneration?.attemptId === attemptId) set({
           status: cancelled ? "idle" : "error",
           generationPhase: cancelled ? "cancelled" : "error",
@@ -193,7 +197,21 @@ export const useStudioStore = create<StudioStore>((set, get) => ({
     set({ status: "exporting", error: null });
     try {
       const receipt = await api.exportStudioOutput(notebookId, outputId);
-      const outputs = await api.listStudioOutputs(notebookId);
+      if (!owns()) return receipt;
+      let outputs: StudioOutput[];
+      try {
+        outputs = await api.listStudioOutputs(notebookId);
+      } catch (error) {
+        if (owns()) set((state) => ({
+          outputs: state.outputs.map((output) =>
+            output.id === outputId ? { ...output, file_path: receipt.file_path } : output
+          ),
+          status: "idle",
+          lastExportReceipt: receipt,
+          error: `Export saved, but the output list could not refresh: ${error instanceof Error ? error.message : String(error)}`,
+        }));
+        return receipt;
+      }
       if (!owns()) return receipt;
       set({
         outputs,

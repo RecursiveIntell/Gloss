@@ -341,11 +341,15 @@ fn provider_console_url(id: &str) -> Option<&'static str> {
 }
 
 #[tauri::command]
-pub fn open_provider_console(id: String, app: tauri::AppHandle) -> Result<(), GlossError> {
+pub async fn open_provider_console(
+    id: String,
+    app_handle: tauri::AppHandle,
+) -> Result<(), GlossError> {
     use tauri_plugin_opener::OpenerExt;
     let url = provider_console_url(&id)
         .ok_or_else(|| GlossError::Config("No API key console for this provider".into()))?;
-    app.opener()
+    app_handle
+        .opener()
         .open_url(url, None::<&str>)
         .map_err(|_| GlossError::Other("Could not open the system browser".into()))
 }
@@ -1018,10 +1022,7 @@ pub async fn update_setting(
     ];
 
     let is_known = KNOWN_SETTINGS.contains(&key.as_str())
-        || matches!(
-            key.as_str(),
-            "openai_api_key" | "anthropic_api_key" | "gemini_api_key" | "grok_api_key"
-        );
+        || matches!(key.as_str(), "openai_api_key" | "anthropic_api_key");
 
     if !is_known {
         return Err(GlossError::Config(format!(
@@ -1038,10 +1039,7 @@ pub async fn update_setting(
         )));
     }
 
-    if matches!(
-        key.as_str(),
-        "openai_api_key" | "anthropic_api_key" | "gemini_api_key" | "grok_api_key"
-    ) {
+    if matches!(key.as_str(), "openai_api_key" | "anthropic_api_key") {
         state.secret_store.set(&key, Some(&value))?;
         let app_db = state
             .app_db

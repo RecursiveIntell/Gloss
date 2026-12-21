@@ -159,14 +159,27 @@ export function NotebookSidebar({ onOpenSettings }: { onOpenSettings?: () => voi
     if (!selected || Array.isArray(selected)) return;
     setPortableBusy("import");
     try {
-      const manifest = await api.validateNotebookImportArchive(selected);
+      await api.validateNotebookImportArchive(selected);
       const receipt = await api.importNotebookArchive(selected);
-      await loadNotebooks();
-      await setActive(receipt.imported_notebook_id);
+      // The import is already committed. A follow-up failure must not invite
+      // the user to import a second copy of the notebook.
+      try {
+        await loadNotebooks();
+        await setActive(receipt.imported_notebook_id);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        addToast({
+          type: "warning",
+          title: "Notebook imported, but could not open",
+          message: `Open the saved notebook from the library instead of importing it again. ${detail}`,
+          duration: 0,
+        });
+        return;
+      }
       addToast({
         type: "success",
         title: "Notebook imported",
-        message: `${manifest.notebook_name} verified`,
+        message: "The imported notebook is open.",
         duration: 5000,
       });
     } catch (e) {

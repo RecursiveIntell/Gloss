@@ -330,6 +330,26 @@ where
     rebuild_model_registry_with_checkpoints(state, before_app_db_lock, after_app_db_lock)
 }
 
+fn provider_console_url(id: &str) -> Option<&'static str> {
+    match id {
+        "openai" => Some("https://platform.openai.com/api-keys"),
+        "anthropic" => Some("https://platform.claude.com/settings/keys"),
+        "gemini" => Some("https://aistudio.google.com/api-keys"),
+        "grok" => Some("https://console.x.ai/"),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+pub fn open_provider_console(id: String, app: tauri::AppHandle) -> Result<(), GlossError> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = provider_console_url(&id)
+        .ok_or_else(|| GlossError::Config("No API key console for this provider".into()))?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| GlossError::Other("Could not open the system browser".into()))
+}
+
 #[tauri::command]
 pub async fn get_providers(state: State<'_, AppState>) -> Result<Vec<Provider>, GlossError> {
     let app_db = state
@@ -522,6 +542,8 @@ pub async fn refresh_models(
                 ProviderType::Ollama,
                 ProviderType::OpenAI,
                 ProviderType::Anthropic,
+                ProviderType::Gemini,
+                ProviderType::Grok,
                 ProviderType::LlamaCpp,
             ]
         };
@@ -542,10 +564,8 @@ pub async fn refresh_models(
 
             let config =
                 providers::provider_config_from_db(&app_db, &state.secret_store, provider_type)?;
-            let missing_secret = matches!(
-                provider_type,
-                ProviderType::OpenAI | ProviderType::Anthropic
-            ) && config.api_key.as_deref().unwrap_or("").is_empty();
+            let missing_secret = provider_type.api_key_setting_key().is_some()
+                && config.api_key.as_deref().unwrap_or("").is_empty();
             let missing_url = matches!(provider_type, ProviderType::LlamaCpp)
                 && config.base_url.trim().is_empty();
             if missing_secret || missing_url {
@@ -646,6 +666,16 @@ pub async fn get_settings(
 
     for (provider_id, setting_key, default_url) in [
         (
+            "gemini",
+            "gemini_base_url",
+            ProviderType::Gemini.default_base_url(),
+        ),
+        (
+            "grok",
+            "grok_base_url",
+            ProviderType::Grok.default_base_url(),
+        ),
+        (
             ProviderType::Ollama.as_str(),
             "ollama_url",
             ProviderType::Ollama.default_base_url(),
@@ -676,7 +706,12 @@ pub async fn get_settings(
         settings.insert(setting_key.to_string(), base_url.to_string());
     }
 
-    for secret_key in ["openai_api_key", "anthropic_api_key"] {
+    for secret_key in [
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+        "grok_api_key",
+    ] {
         settings.insert(secret_key.to_string(), String::new());
         settings.insert(
             format!("{secret_key}_configured"),
@@ -983,7 +1018,10 @@ pub async fn update_setting(
     ];
 
     let is_known = KNOWN_SETTINGS.contains(&key.as_str())
-        || matches!(key.as_str(), "openai_api_key" | "anthropic_api_key");
+        || matches!(
+            key.as_str(),
+            "openai_api_key" | "anthropic_api_key" | "gemini_api_key" | "grok_api_key"
+        );
 
     if !is_known {
         return Err(GlossError::Config(format!(
@@ -1000,7 +1038,10 @@ pub async fn update_setting(
         )));
     }
 
-    if matches!(key.as_str(), "openai_api_key" | "anthropic_api_key") {
+    if matches!(
+        key.as_str(),
+        "openai_api_key" | "anthropic_api_key" | "gemini_api_key" | "grok_api_key"
+    ) {
         state.secret_store.set(&key, Some(&value))?;
         let app_db = state
             .app_db
@@ -1765,6 +1806,18 @@ pub async fn check_external_tools(
 #[cfg(test)]
 mod tests {
     use super::{restore_memory_profile_settings, snapshot_memory_profile_settings, MemoryProfile};
+    #[test]
+    fn provider_console_only_accepts_known_provider_ids() {
+        for id in ["openai", "anthropic", "gemini", "grok"] {
+            assert!(super::provider_console_url(id)
+                .unwrap()
+                .starts_with("https://"));
+        }
+        for id in ["ollama", "https://example.invalid", "openai/other"] {
+            assert_eq!(super::provider_console_url(id), None);
+        }
+    }
+
     #[tokio::test]
     async fn profile_repair_blocks_external_settings_writes_before_acknowledgement() {
         use tauri::Manager;

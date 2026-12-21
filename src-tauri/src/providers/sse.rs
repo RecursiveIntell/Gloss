@@ -14,7 +14,7 @@ pub(super) fn response_stream(
     response: reqwest::Response,
     ctx: LlmExecutionContext,
     provider: &'static str,
-    parse: fn(&str) -> Result<Option<ChatToken>, GlossError>,
+    parse: impl Fn(&str) -> Result<Option<ChatToken>, GlossError> + Send + Copy + 'static,
 ) -> Pin<Box<dyn Stream<Item = Result<ChatToken, GlossError>> + Send>> {
     let stream = stream::unfold(
         Some((

@@ -490,6 +490,17 @@ describe('status bar diagnostic projections', () => {
 });
 
 describe('settings rendered controls', () => {
+  it('offers official API key setup for four cloud providers without impersonating sign-in', () => {
+    const html = renderToStaticMarkup(createElement(SettingsDialog, { open: true, onClose: vi.fn() }));
+    for (const label of ['OpenAI', 'Anthropic', 'Google Gemini', 'Grok']) {
+      expect(html).toContain(`Get ${label} API key`);
+      expect(html).toContain(`aria-label="${label} API key"`);
+    }
+    expect(html).not.toContain('Google Gemini server URL');
+    expect(html).not.toContain('Grok server URL');
+    expect(html).toContain('API usage may be billed separately');
+  });
+
   it('offers only available Ollama background models and exposes incompatible chat default', () => {
     fixture.settings.settings = { default_provider: 'openai', summary_model: 'old-model' };
     fixture.settings.activeModel = 'cloud-model';

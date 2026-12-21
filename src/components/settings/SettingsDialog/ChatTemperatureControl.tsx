@@ -12,7 +12,7 @@ export function ChatTemperatureControl({ providerId }: { providerId: string }) {
   const temperature = Number(value);
   const validationError = !value.trim() || !Number.isFinite(temperature) || temperature < 0 || temperature > 2
     ? "Enter a number from 0 to 2." : null;
-  const supported = ["ollama", "openai", "llamacpp"].includes(providerId);
+  const supported = ["ollama", "openai", "llamacpp", "gemini", "grok"].includes(providerId);
   const dirty = draft !== null && draft !== savedValue;
   const error = validationError ?? saveError;
 

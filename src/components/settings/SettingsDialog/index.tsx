@@ -137,6 +137,7 @@ function ProviderSection({
   urlKey,
   urlDefault,
   apiKeyKey,
+  fixedEndpoint = false,
   settings,
   onSave,
 }: {
@@ -145,6 +146,7 @@ function ProviderSection({
   urlKey: string;
   urlDefault: string;
   apiKeyKey?: string;
+  fixedEndpoint?: boolean;
   settings: Record<string, string>;
   onSave: (updates: Record<string, string>) => Promise<void>;
 }) {
@@ -168,9 +170,9 @@ function ProviderSection({
   const handleSave = async () => {
     if (saving) return;
     setSaving(true);
-    const updates: Record<string, string> = { [urlKey]: url.trim() };
-    if (apiKeyKey && (apiKey.trim() || !hasStoredSecret)) {
-      updates[apiKeyKey] = apiKey;
+    const updates: Record<string, string> = fixedEndpoint ? {} : { [urlKey]: url.trim() };
+    if (apiKeyKey && apiKey.trim()) {
+      updates[apiKeyKey] = apiKey.trim();
     }
     try {
       await onSave(updates);
@@ -197,13 +199,26 @@ function ProviderSection({
     setTestStatus("testing");
     const ok = await testProvider(id);
     setTestStatus(ok ? "success" : "error");
+    if (ok && apiKeyKey) await useSettingsStore.getState().refreshModels(id);
     useToastStore.getState().addToast({
       type: ok ? "success" : "error",
       title: ok ? `${label} Connected` : `${label} Failed`,
-      message: ok ? "Provider is reachable" : "Could not connect to provider",
+      message: ok ? "Provider accepted the connection test" : "Check the API key, provider access and connection",
       duration: ok ? 3000 : 5000,
     });
     setTimeout(() => setTestStatus("idle"), 3000);
+  };
+
+  const handleOpenConsole = async () => {
+    try {
+      await api.openProviderConsole(id);
+    } catch {
+      useToastStore.getState().addToast({
+        type: "error", title: "Could not open the provider console",
+        message: "Open the provider's developer console in your browser and return with an API key.",
+        duration: 5000,
+      });
+    }
   };
 
   return (
@@ -212,7 +227,7 @@ function ProviderSection({
         <p className="text-xs font-medium text-text">{label}</p>
         <button
           onClick={handleTest}
-          disabled={testStatus === "testing" || saving}
+          disabled={testStatus === "testing" || saving || Boolean(fixedEndpoint && !hasStoredSecret && !apiKey.trim())}
           className="flex items-center gap-1.5 rounded bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text disabled:opacity-50"
         >
           {testStatus === "testing" && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -228,9 +243,21 @@ function ProviderSection({
                 : "Test"}
         </button>
       </div>
-      <label className="block text-xs text-text-secondary">Server URL</label>
+      {apiKeyKey && (
+        <div className="space-y-1">
+          <button type="button" onClick={() => { void handleOpenConsole(); }}
+            className="rounded border border-border px-2 py-1 text-xs text-accent hover:bg-border">
+            Get {label} API key
+          </button>
+          <p className="text-xs text-text-secondary">
+            Sign in in your browser, create a key, then paste it here and test the connection.
+            API usage may be billed separately from your chat subscription.
+          </p>
+        </div>
+      )}
+      {!fixedEndpoint && <label className="block text-xs text-text-secondary">Server URL</label>}
       <div className="flex gap-2">
-        <input
+        {!fixedEndpoint && <input
           type="text"
           value={url}
           disabled={saving}
@@ -241,10 +268,10 @@ function ProviderSection({
           className="min-w-0 flex-1 rounded border border-border bg-bg-tertiary px-2 py-1.5 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
           placeholder={urlDefault}
           aria-label={`${label} server URL`}
-        />
+        />}
         <button
           onClick={() => { void handleSave().catch(() => {}); }}
-          disabled={!dirty || saving}
+          disabled={!dirty || saving || (fixedEndpoint && !apiKey.trim())}
           className="rounded bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
         >
           {saving ? "Saving…" : "Save"}
@@ -268,7 +295,7 @@ function ProviderSection({
                   setDirty(true);
                 }}
                 className="w-full rounded border border-border bg-bg-tertiary px-2 py-1.5 pr-8 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none"
-                placeholder={hasStoredSecret ? "Stored securely on this device" : "sk-..."}
+                placeholder={hasStoredSecret ? "Key saved on this device" : "Paste the API key"}
               />
               <button
                 onClick={() => setShowKey(!showKey)}
@@ -522,6 +549,8 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     ollama: "Ollama",
     openai: "OpenAI",
     anthropic: "Anthropic",
+    gemini: "Google Gemini",
+    grok: "Grok (xAI)",
     llamacpp: "llama.cpp",
   };
   // Summary and vision models may be served by any enabled provider — not
@@ -558,6 +587,12 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
         updates["anthropic_base_url"],
         updates["anthropic_api_key"]
       );
+    }
+    for (const id of ["gemini", "grok"]) {
+      const key = `${id}_api_key`;
+      if (key in updates) {
+        await updateProvider(id, Boolean(updates[key]?.trim()), undefined, updates[key]);
+      }
     }
     if ("llamacpp_url" in updates) {
       await updateProvider("llamacpp", true, updates["llamacpp_url"]);
@@ -921,6 +956,26 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 urlKey="anthropic_base_url"
                 urlDefault="https://api.anthropic.com/v1"
                 apiKeyKey="anthropic_api_key"
+                settings={settings}
+                onSave={handleProviderSave}
+              />
+              <ProviderSection
+                id="gemini"
+                label="Google Gemini"
+                urlKey="gemini_base_url"
+                urlDefault="https://generativelanguage.googleapis.com/v1beta/openai"
+                apiKeyKey="gemini_api_key"
+                fixedEndpoint
+                settings={settings}
+                onSave={handleProviderSave}
+              />
+              <ProviderSection
+                id="grok"
+                label="Grok"
+                urlKey="grok_base_url"
+                urlDefault="https://api.x.ai/v1"
+                apiKeyKey="grok_api_key"
+                fixedEndpoint
                 settings={settings}
                 onSave={handleProviderSave}
               />

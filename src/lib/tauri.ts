@@ -414,6 +414,10 @@ export async function updateProvider(
   });
 }
 
+export async function openProviderConsole(id: string): Promise<void> {
+  return invoke("open_provider_console", { id });
+}
+
 export async function testProvider(providerId: string): Promise<boolean> {
   return invoke("test_provider", { providerId });
 }

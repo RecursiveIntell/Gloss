@@ -8,10 +8,6 @@ use futures::stream::{self, Stream};
 use std::pin::Pin;
 use zeroize::Zeroize;
 
-fn parse_stream_event(data: &str) -> Result<Option<ChatToken>, GlossError> {
-    parse_compatible_stream_event("openai", data)
-}
-
 /// Text completions and explicit refusals are supported; a malformed response
 /// or a tool-only answer cannot be represented as a successful empty token.
 pub(super) fn parse_compatible_response(
@@ -143,6 +139,7 @@ pub(super) fn parse_compatible_stream_event(
 
 /// OpenAI-compatible LLM provider (also works with OpenAI-compatible APIs).
 pub struct OpenAIProvider {
+    kind: ProviderType,
     base_url: String,
     api_key: String,
     client: reqwest::Client,
@@ -150,7 +147,17 @@ pub struct OpenAIProvider {
 
 impl OpenAIProvider {
     pub fn new(base_url: &str, api_key: &str, client: reqwest::Client) -> Self {
+        Self::compatible(ProviderType::OpenAI, base_url, api_key, client)
+    }
+
+    pub(super) fn compatible(
+        kind: ProviderType,
+        base_url: &str,
+        api_key: &str,
+        client: reqwest::Client,
+    ) -> Self {
         Self {
+            kind,
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key: api_key.to_string(),
             client,
@@ -175,18 +182,19 @@ impl LlmProvider for OpenAIProvider {
             .send()
             .await
             .map_err(|e| GlossError::Provider {
-                provider: "openai".into(),
+                provider: self.kind.as_str().into(),
                 source: e.into(),
             })?;
 
         if !resp.status().is_success() {
             return Err(GlossError::Provider {
-                provider: "openai".into(),
+                provider: self.kind.as_str().into(),
                 source: anyhow::anyhow!("HTTP {}", resp.status()),
             });
         }
 
-        let body = super::bounded_model_list_response("openai", resp, "data", "id").await?;
+        let body =
+            super::bounded_model_list_response(self.kind.as_str(), resp, "data", "id").await?;
 
         let models = body
             .get("data")
@@ -198,7 +206,7 @@ impl LlmProvider for OpenAIProvider {
                         Some(ModelInfo {
                             display_name: id.clone(),
                             id,
-                            provider: ProviderType::OpenAI,
+                            provider: self.kind,
                             parameter_size: None,
                             context_window: None,
                         })
@@ -215,7 +223,7 @@ impl LlmProvider for OpenAIProvider {
         request: ChatRequest,
         ctx: LlmExecutionContext,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<ChatToken, GlossError>> + Send>>, GlossError> {
-        ctx.check_cancelled("openai", "before_request_build")?;
+        ctx.check_cancelled(self.kind.as_str(), "before_request_build")?;
         let url = format!("{}/chat/completions", self.base_url);
 
         let mut messages = Vec::new();
@@ -241,7 +249,7 @@ impl LlmProvider for OpenAIProvider {
             "top_p": request.top_p,
         });
 
-        ctx.check_cancelled("openai", "before_http_send")?;
+        ctx.check_cancelled(self.kind.as_str(), "before_http_send")?;
         let send = self
             .client
             .post(&url)
@@ -251,28 +259,29 @@ impl LlmProvider for OpenAIProvider {
             .send();
         let resp = tokio::select! {
             _ = ctx.cancellation.cancelled() => {
-                return Err(provider_cancelled_error("openai", "waiting_for_response_headers", ctx.attempt_id.as_deref()));
+                return Err(provider_cancelled_error(self.kind.as_str(), "waiting_for_response_headers", ctx.attempt_id.as_deref()));
             }
             result = send => result.map_err(|e| GlossError::Provider {
-                provider: "openai".into(),
+                provider: self.kind.as_str().into(),
                 source: e.into(),
             })?
         };
 
         if !resp.status().is_success() {
-            return Err(provider_http_failure("openai", resp, &ctx).await);
+            return Err(provider_http_failure(self.kind.as_str(), resp, &ctx).await);
         }
 
         if request.stream {
+            let provider = self.kind.as_str();
             Ok(super::sse::response_stream(
                 resp,
                 ctx,
-                "openai",
-                parse_stream_event,
+                self.kind.as_str(),
+                move |data| parse_compatible_stream_event(provider, data),
             ))
         } else {
-            let body = super::bounded_json_response("openai", resp, &ctx).await?;
-            let token = parse_compatible_response("openai", &body)?;
+            let body = super::bounded_json_response(self.kind.as_str(), resp, &ctx).await?;
+            let token = parse_compatible_response(self.kind.as_str(), &body)?;
             Ok(Box::pin(stream::iter(vec![Ok(token)])))
         }
     }
@@ -292,7 +301,7 @@ impl LlmProvider for OpenAIProvider {
     }
 
     fn provider_type(&self) -> ProviderType {
-        ProviderType::OpenAI
+        self.kind
     }
 }
 

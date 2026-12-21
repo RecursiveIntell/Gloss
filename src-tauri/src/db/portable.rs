@@ -43,8 +43,11 @@ pub struct NotebookExportReceipt {
     pub package_id: String,
     pub notebook_id: String,
     pub package_format: String,
+    /// Retained for v1 compatibility; staging-only in tar_gzip receipts.
     pub package_dir: String,
+    /// The durable output when package_format is tar_gzip.
     pub archive_path: Option<String>,
+    /// Staging-only in tar_gzip receipts; manifest.json lives inside the archive.
     pub manifest_path: String,
     pub file_count: usize,
     pub manifest_digest: String,
@@ -92,21 +95,15 @@ pub fn export_notebook_archive(
         .unwrap_or_else(|| Path::new("."));
     let staging = PackageStaging::new(parent)?;
     let package_dir = staging.path.join("package");
-    let result = (|| {
-        let receipt = build_notebook_package(
-            app_db,
-            notebook_id,
-            &package_dir,
-            "tar_gzip",
-            Some(archive_path.to_string_lossy().to_string()),
-        )?;
-        let staged_archive = staging.path.join("archive.tar.gz");
-        create_tar_gz_archive(&package_dir, &staged_archive)?;
-        // An exclusive same-filesystem hard link publishes only complete bytes.
-        fs::hard_link(staged_archive, archive_path)?;
-        Ok(receipt)
-    })();
-    result
+    let receipt = build_notebook_package(
+        app_db,
+        notebook_id,
+        &package_dir,
+        "tar_gzip",
+        Some(archive_path.to_string_lossy().to_string()),
+    )?;
+    create_tar_gz_archive(&package_dir, &staging.path, archive_path)?;
+    Ok(receipt)
 }
 
 fn build_notebook_package(
@@ -529,24 +526,43 @@ fn create_temp_package_dir(prefix: &str) -> Result<PathBuf, GlossError> {
     Ok(dir)
 }
 
-fn create_tar_gz_archive(package_dir: &Path, archive_path: &Path) -> Result<(), GlossError> {
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(archive_path)?;
-    let encoder = GzEncoder::new(file, Compression::default());
+fn create_tar_gz_archive(
+    package_dir: &Path,
+    staging_dir: &Path,
+    archive_path: &Path,
+) -> Result<(), GlossError> {
+    let staged = tempfile::NamedTempFile::new_in(staging_dir)?;
+    let encoder = GzEncoder::new(staged.as_file(), Compression::default());
     let mut builder = Builder::new(encoder);
     append_package_to_archive(package_dir, package_dir, &mut builder)?;
     builder.finish()?;
     let encoder = builder.into_inner()?;
     encoder.finish()?.sync_all()?;
+
+    // Keep staging on the destination filesystem. The existing tempfile
+    // dependency uses no-replace moves where supported; there is no overwrite
+    // or copy-to-final fallback.
+    staged.persist_noclobber(archive_path).map_err(|err| {
+        if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+            GlossError::Config(format!(
+                "Notebook export archive already exists: {}",
+                archive_path.display()
+            ))
+        } else {
+            GlossError::Other(format!(
+                "Could not publish the notebook archive without replacing a file: {}. Choose a different destination and retry. ({})",
+                archive_path.display(),
+                err.error
+            ))
+        }
+    })?;
     Ok(())
 }
 
-fn append_package_to_archive(
+fn append_package_to_archive<W: std::io::Write>(
     root: &Path,
     dir: &Path,
-    builder: &mut Builder<GzEncoder<File>>,
+    builder: &mut Builder<GzEncoder<W>>,
 ) -> Result<(), GlossError> {
     let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|entry| entry.path());
@@ -961,6 +977,25 @@ mod tests {
     }
 
     #[test]
+    fn archive_publication_preserves_a_destination_created_after_preflight() {
+        let dir = tempdir().unwrap();
+        let package = dir.path().join("package");
+        let staging = dir.path().join("staging");
+        let destination = dir.path().join("export.tar.gz");
+        std::fs::create_dir(&package).unwrap();
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(package.join("manifest.json"), "fixture").unwrap();
+        std::fs::write(&destination, b"existing export").unwrap();
+
+        // Export's preflight is not a lock. Simulate a destination appearing
+        // after that check by invoking the publisher with an existing file.
+        let error = create_tar_gz_archive(&package, &staging, &destination).unwrap_err();
+        assert!(error.to_string().contains("already exists"));
+        assert_eq!(std::fs::read(&destination).unwrap(), b"existing export");
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+    }
+
+    #[test]
     fn notebook_archive_validation_rejects_tampering() {
         let dir = tempdir().unwrap();
         let app_db = AppDb::open(&dir.path().join("gloss.db")).unwrap();
@@ -986,7 +1021,7 @@ mod tests {
         std::fs::write(extracted.join("sources").join("source.txt"), "tampered").unwrap();
 
         let tampered_archive = dir.path().join("tampered-package.glosspkg.tar.gz");
-        create_tar_gz_archive(&extracted, &tampered_archive).unwrap();
+        create_tar_gz_archive(&extracted, dir.path(), &tampered_archive).unwrap();
         let error = validate_notebook_archive(&tampered_archive).unwrap_err();
         assert!(error.to_string().contains("hash mismatch"));
     }

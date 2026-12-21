@@ -118,6 +118,37 @@ beforeEach(() => {
   fixture.notebook = { activeNotebookId: 'nb-1', activationRequestId: 0 };
 });
 
+describe('chat provider disclosure', () => {
+  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic']])(
+    'discloses the saved %s route before sending and removes the notice for a local model with the same ID',
+    (id, label) => {
+      fixture.settings = {
+        ...fixture.settings,
+        settings: { default_provider: id },
+        models: [
+          { id: 'model', provider_id: 'ollama', display_name: 'Local', available: true },
+          { id: 'model', provider_id: id, display_name: label, available: true },
+        ],
+      };
+      const cloud = renderPanel();
+      const notice = findProps(cloud, props => props.id === 'gloss-chat-provider-notice');
+      expect(notice?.children).toContain(`${label} endpoint`);
+      expect(notice?.children).toContain('notebook context');
+      expect(findProps(cloud, props => props['aria-label'] === 'Chat message')?.['aria-describedby'])
+        .toContain('gloss-chat-provider-notice');
+      expect(findProps(cloud, props => props['aria-label'] === 'Send message')?.['aria-describedby'])
+        .toBe('gloss-chat-provider-notice');
+      expect(fixture.chat.sendMessage).not.toHaveBeenCalled();
+
+      fixture.settings.settings = { default_provider: 'ollama' };
+      const local = renderPanel();
+      expect(findProps(local, props => props.id === 'gloss-chat-provider-notice')).toBeUndefined();
+      expect(findProps(local, props => props['aria-label'] === 'Chat message')?.['aria-describedby'])
+        .toBe('gloss-chat-shortcuts');
+    },
+  );
+});
+
 describe('chat rerun action targets', () => {
   it('restores the edited query and its same target after a failed submission', async () => {
     fixture.chat.sendMessage = vi.fn().mockImplementation(async () => {

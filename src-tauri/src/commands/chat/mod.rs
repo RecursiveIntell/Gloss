@@ -958,15 +958,16 @@ pub(crate) fn provider_decoding_capability(
             supports_min_p: true,
             supports_repeat_penalty: true,
         },
-        providers::ProviderType::LlamaCpp | providers::ProviderType::OpenAI => {
-            ProviderDecodingCapabilityV1 {
-                supports_temperature: true,
-                supports_top_p: true,
-                supports_top_k: false,
-                supports_min_p: false,
-                supports_repeat_penalty: false,
-            }
-        }
+        providers::ProviderType::LlamaCpp
+        | providers::ProviderType::OpenAI
+        | providers::ProviderType::Gemini
+        | providers::ProviderType::Grok => ProviderDecodingCapabilityV1 {
+            supports_temperature: true,
+            supports_top_p: true,
+            supports_top_k: false,
+            supports_min_p: false,
+            supports_repeat_penalty: false,
+        },
         providers::ProviderType::Anthropic => ProviderDecodingCapabilityV1 {
             // The current Anthropic adapter omits sampling controls to retain
             // compatibility with models that reject non-default parameters.

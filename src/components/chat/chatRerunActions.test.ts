@@ -119,7 +119,7 @@ beforeEach(() => {
 });
 
 describe('chat provider disclosure', () => {
-  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic']])(
+  it.each([['openai', 'OpenAI'], ['anthropic', 'Anthropic'], ['gemini', 'Google Gemini'], ['grok', 'Grok']])(
     'discloses the saved %s route before sending and removes the notice for a local model with the same ID',
     (id, label) => {
       fixture.settings = {

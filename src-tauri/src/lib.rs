@@ -216,6 +216,7 @@ pub fn run_inner() -> tauri::Result<()> {
             commands::notes::delete_note,
             commands::settings::get_providers,
             commands::settings::update_provider,
+            commands::settings::open_provider_console,
             commands::settings::test_provider,
             commands::settings::test_provider_model,
             commands::settings::refresh_models,

@@ -373,7 +373,11 @@ fn ensure_provider_rows(conn: &Connection) -> rusqlite::Result<()> {
          INSERT OR IGNORE INTO providers (id, enabled, base_url)
          VALUES ('anthropic', 0, 'https://api.anthropic.com/v1');
          INSERT OR IGNORE INTO providers (id, enabled, base_url)
-         VALUES ('llamacpp', 0, 'http://localhost:8080/v1');",
+         VALUES ('llamacpp', 0, 'http://localhost:8080/v1');
+         INSERT OR IGNORE INTO providers (id, enabled, base_url)
+         VALUES ('gemini', 0, 'https://generativelanguage.googleapis.com/v1beta/openai');
+         INSERT OR IGNORE INTO providers (id, enabled, base_url)
+         VALUES ('grok', 0, 'https://api.x.ai/v1');",
     )
 }
 

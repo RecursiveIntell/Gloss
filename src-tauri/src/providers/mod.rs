@@ -70,6 +70,8 @@ pub enum ProviderType {
     Ollama,
     OpenAI,
     Anthropic,
+    Gemini,
+    Grok,
     LlamaCpp,
 }
 
@@ -79,6 +81,8 @@ impl ProviderType {
             ProviderType::Ollama => "ollama",
             ProviderType::OpenAI => "openai",
             ProviderType::Anthropic => "anthropic",
+            ProviderType::Gemini => "gemini",
+            ProviderType::Grok => "grok",
             ProviderType::LlamaCpp => "llamacpp",
         }
     }
@@ -88,6 +92,8 @@ impl ProviderType {
             "ollama" => Some(ProviderType::Ollama),
             "openai" => Some(ProviderType::OpenAI),
             "anthropic" => Some(ProviderType::Anthropic),
+            "gemini" => Some(ProviderType::Gemini),
+            "grok" => Some(ProviderType::Grok),
             "llamacpp" => Some(ProviderType::LlamaCpp),
             _ => None,
         }
@@ -97,6 +103,8 @@ impl ProviderType {
         match self {
             ProviderType::OpenAI => Some("openai_api_key"),
             ProviderType::Anthropic => Some("anthropic_api_key"),
+            ProviderType::Gemini => Some("gemini_api_key"),
+            ProviderType::Grok => Some("grok_api_key"),
             ProviderType::Ollama | ProviderType::LlamaCpp => None,
         }
     }
@@ -106,6 +114,8 @@ impl ProviderType {
             ProviderType::Ollama => "http://localhost:11434",
             ProviderType::OpenAI => "https://api.openai.com/v1",
             ProviderType::Anthropic => "https://api.anthropic.com/v1",
+            ProviderType::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
+            ProviderType::Grok => "https://api.x.ai/v1",
             ProviderType::LlamaCpp => "http://localhost:8080/v1",
         }
     }
@@ -466,6 +476,13 @@ fn validate_base_url_inner(
                 )
                 }
             }
+            ProviderType::Gemini | ProviderType::Grok => (
+                parsed.as_str().trim_end_matches('/') == provider_type.default_base_url(),
+                "cloud_default",
+                "Gemini and Grok credentials may only use their official API endpoint",
+                true,
+                false,
+            ),
             ProviderType::Anthropic => {
                 if allow_custom_cloud_endpoints {
                     (
@@ -778,7 +795,10 @@ fn redact_url_for_error(url: &str) -> String {
 pub fn build_provider(config: &ProviderConfig) -> Result<Box<dyn LlmProvider>, GlossError> {
     let shared_client = build_shared_client()?;
     match config.provider_type {
-        ProviderType::OpenAI | ProviderType::Anthropic => {
+        ProviderType::OpenAI
+        | ProviderType::Anthropic
+        | ProviderType::Gemini
+        | ProviderType::Grok => {
             let api_key = config
                 .api_key
                 .as_deref()
@@ -796,6 +816,14 @@ pub fn build_provider(config: &ProviderConfig) -> Result<Box<dyn LlmProvider>, G
                     api_key,
                     shared_client.clone(),
                 ))),
+                ProviderType::Gemini | ProviderType::Grok => {
+                    Ok(Box::new(openai::OpenAIProvider::compatible(
+                        config.provider_type,
+                        &config.base_url,
+                        api_key,
+                        shared_client.clone(),
+                    )))
+                }
                 ProviderType::Anthropic => Ok(Box::new(anthropic::AnthropicProvider::new(
                     &config.base_url,
                     api_key,
@@ -950,6 +978,8 @@ pub struct ModelRegistry {
     pub ollama: Option<ollama::OllamaProvider>,
     pub openai: Option<openai::OpenAIProvider>,
     pub anthropic: Option<anthropic::AnthropicProvider>,
+    pub gemini: Option<openai::OpenAIProvider>,
+    pub grok: Option<openai::OpenAIProvider>,
     pub llamacpp: Option<llamacpp::LlamaCppProvider>,
     pub cached_models: Vec<ModelInfo>,
 }
@@ -1017,6 +1047,32 @@ impl ModelRegistry {
             _ => None,
         };
 
+        let compatible =
+            |kind: ProviderType| -> Result<Option<openai::OpenAIProvider>, GlossError> {
+                let Some(row) = provider_row(&providers, kind).filter(|row| row.enabled) else {
+                    return Ok(None);
+                };
+                let Some(key) =
+                    secret_store.get(kind.api_key_setting_key().expect("cloud provider"))?
+                else {
+                    return Ok(None);
+                };
+                let url = validated_provider_base_url(
+                    row,
+                    kind,
+                    allow_lan,
+                    allow_custom_cloud_endpoints,
+                )?;
+                Ok(Some(openai::OpenAIProvider::compatible(
+                    kind,
+                    &url,
+                    &key,
+                    shared_client.clone(),
+                )))
+            };
+        let gemini = compatible(ProviderType::Gemini)?;
+        let grok = compatible(ProviderType::Grok)?;
+
         let llamacpp = provider_row(&providers, ProviderType::LlamaCpp)
             .filter(|row| row.enabled)
             .and_then(|row| {
@@ -1049,6 +1105,8 @@ impl ModelRegistry {
             ollama,
             openai,
             anthropic,
+            gemini,
+            grok,
             llamacpp,
             cached_models,
         })
@@ -1065,6 +1123,8 @@ impl ModelRegistry {
                     ProviderType::Anthropic => {
                         self.anthropic.as_ref().map(|p| p as &dyn LlmProvider)
                     }
+                    ProviderType::Gemini => self.gemini.as_ref().map(|p| p as &dyn LlmProvider),
+                    ProviderType::Grok => self.grok.as_ref().map(|p| p as &dyn LlmProvider),
                     ProviderType::LlamaCpp => self.llamacpp.as_ref().map(|p| p as &dyn LlmProvider),
                 };
             }
@@ -1125,6 +1185,15 @@ impl ModelRegistry {
             match anthropic.list_models().await {
                 Ok(models) => all_models.extend(models),
                 Err(e) => tracing::warn!("Failed to refresh Anthropic models: {}", e),
+            }
+        }
+        for provider in [&self.gemini, &self.grok].into_iter().flatten() {
+            match provider.list_models().await {
+                Ok(models) => all_models.extend(models),
+                Err(e) => tracing::warn!(
+                    provider = provider.provider_type().as_str(),
+                    "Failed to refresh models: {e}"
+                ),
             }
         }
         if let Some(ref llamacpp) = self.llamacpp {
@@ -1934,8 +2003,13 @@ mod tests {
                 let client = build_shared_client().unwrap();
                 let provider: Box<dyn LlmProvider> = match provider_type {
                     ProviderType::Ollama => Box::new(ollama::OllamaProvider::new(&url, client)),
-                    ProviderType::OpenAI => {
-                        Box::new(openai::OpenAIProvider::new(&url, "fixture-api-key", client))
+                    ProviderType::OpenAI | ProviderType::Gemini | ProviderType::Grok => {
+                        Box::new(openai::OpenAIProvider::compatible(
+                            provider_type,
+                            &url,
+                            "fixture-api-key",
+                            client,
+                        ))
                     }
                     ProviderType::Anthropic => Box::new(anthropic::AnthropicProvider::new(
                         &url,
@@ -2160,7 +2234,9 @@ mod tests {
     fn sse_fixture_provider(kind: ProviderType, url: &str) -> Box<dyn LlmProvider> {
         let client = build_shared_client().unwrap();
         match kind {
-            ProviderType::OpenAI => Box::new(openai::OpenAIProvider::new(url, "fixture", client)),
+            ProviderType::OpenAI | ProviderType::Gemini | ProviderType::Grok => Box::new(
+                openai::OpenAIProvider::compatible(kind, url, "fixture", client),
+            ),
             ProviderType::Anthropic => {
                 Box::new(anthropic::AnthropicProvider::new(url, "fixture", client))
             }
@@ -2345,13 +2421,58 @@ mod model_list_boundary_tests {
         let client = build_shared_client().unwrap();
         match kind {
             ProviderType::Ollama => Box::new(ollama::OllamaProvider::new(url, client)),
-            ProviderType::OpenAI => Box::new(openai::OpenAIProvider::new(url, "fixture", client)),
+            ProviderType::OpenAI | ProviderType::Gemini | ProviderType::Grok => Box::new(
+                openai::OpenAIProvider::compatible(kind, url, "fixture", client),
+            ),
             ProviderType::Anthropic => {
                 Box::new(anthropic::AnthropicProvider::new(url, "fixture", client))
             }
             ProviderType::LlamaCpp => Box::new(llamacpp::LlamaCppProvider::new(url, client)),
         }
     }
+    #[test]
+    fn new_cloud_providers_pin_credentials_to_official_endpoint_even_with_custom_opt_in() {
+        for kind in [ProviderType::Gemini, ProviderType::Grok] {
+            let official = kind.default_base_url();
+            assert!(validate_provider_base_url(kind, official, false, false).is_ok());
+            let other = if kind == ProviderType::Gemini {
+                ProviderType::Grok
+            } else {
+                ProviderType::Gemini
+            };
+            for rejected in [other.default_base_url(), "http://127.0.0.1:1234/v1"] {
+                assert!(validate_provider_base_url(kind, rejected, true, true).is_err());
+            }
+            assert!(
+                validate_provider_base_url(kind, &format!("{official}/other"), true, true).is_err()
+            );
+        }
+        assert_ne!(
+            ProviderType::Gemini.api_key_setting_key(),
+            ProviderType::Grok.api_key_setting_key()
+        );
+    }
+
+    #[tokio::test]
+    async fn compatible_cloud_model_discovery_preserves_provider_identity() {
+        for kind in [ProviderType::Gemini, ProviderType::Grok] {
+            let (url, fixture) = test_http::respond(
+                "200 OK",
+                br#"{"data":[{"id":"fixture-model"}]}"#.to_vec(),
+                "",
+            )
+            .await;
+            let models = fixture_provider(kind, &url).list_models().await.unwrap();
+            assert_eq!(models.len(), 1);
+            assert_eq!(models[0].id, "fixture-model");
+            assert_eq!(models[0].provider, kind);
+            let request = fixture.await.unwrap();
+            assert!(String::from_utf8_lossy(&request)
+                .to_ascii_lowercase()
+                .contains("authorization: bearer fixture"));
+        }
+    }
+
     #[tokio::test]
     async fn provider_refresh_cannot_invent_models_on_http_or_connection_failure() {
         for kind in [ProviderType::LlamaCpp, ProviderType::Anthropic] {

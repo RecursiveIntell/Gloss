@@ -29,6 +29,7 @@ use crate::provider_config_store::SecretStore;
 use crate::providers::chatgpt_oauth;
 use async_trait::async_trait;
 use futures::stream::{self, Stream};
+use futures::StreamExt;
 use serde_json::{json, Value};
 use std::pin::Pin;
 use std::time::Duration;
@@ -97,7 +98,7 @@ impl OpenAiChatGptProvider {
 }
 
 /// Build the Responses API request body for a Gloss chat request.
-pub fn build_responses_body(request: &ChatRequest, stream: bool) -> Value {
+pub fn build_responses_body(request: &ChatRequest) -> Value {
     let mut input: Vec<Value> = Vec::new();
     if let Some(system) = request
         .system_prompt
@@ -120,7 +121,7 @@ pub fn build_responses_body(request: &ChatRequest, stream: bool) -> Value {
     json!({
         "model": request.model,
         "input": input,
-        "stream": stream,
+        "stream": true,
         "store": false,
     })
 }
@@ -131,10 +132,10 @@ pub fn build_responses_body(request: &ChatRequest, stream: bool) -> Value {
 /// terminal marker; `incomplete`, `failed` and `error` are failures.
 pub fn parse_responses_stream_event(data: &str) -> Result<Option<ChatToken>, GlossError> {
     if data == "[DONE]" {
-        return Ok(Some(ChatToken {
-            token: String::new(),
-            done: true,
-        }));
+        return Err(super::sse::protocol_error(
+            PROVIDER,
+            "ChatGPT stream ended without response.completed",
+        ));
     }
     let value: Value = serde_json::from_str(data)
         .map_err(|_| super::sse::protocol_error(PROVIDER, "Invalid JSON in SSE event"))?;
@@ -216,65 +217,25 @@ pub fn parse_responses_stream_event(data: &str) -> Result<Option<ChatToken>, Glo
     }
 }
 
-/// Parse a non-streaming Responses API body (used by summaries and Vision).
-pub fn parse_responses_body(body: &Value) -> Result<ChatToken, GlossError> {
-    let status = body
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    match status {
-        "completed" => {}
-        "incomplete" => {
-            let reason = body
-                .pointer("/incomplete_details/reason")
-                .and_then(Value::as_str)
-                .unwrap_or("unknown");
-            return Err(super::sse::protocol_error(
-                PROVIDER,
-                &format!("ChatGPT response incomplete ({reason})"),
-            ));
-        }
-        "failed" => {
-            let code = body
-                .pointer("/error/code")
-                .and_then(Value::as_str)
-                .unwrap_or("chatgpt_response_failed");
-            let message = body
-                .pointer("/error/message")
-                .and_then(Value::as_str)
-                .unwrap_or("ChatGPT response failed");
-            return Err(super::sse::protocol_error(
-                PROVIDER,
-                &format!("{} ({code})", super::sanitize_provider_error_body(message)),
-            ));
-        }
-        other => {
-            return Err(super::sse::protocol_error(
-                PROVIDER,
-                &format!("ChatGPT response did not complete (status={other})"),
-            ));
-        }
-    }
+// Some local callers collect a single result even though SIWC requires SSE.
+async fn collect_response(
+    mut tokens: impl Stream<Item = Result<ChatToken, GlossError>> + Unpin,
+) -> Result<ChatToken, GlossError> {
     let mut text = String::new();
-    if let Some(items) = body.get("output").and_then(Value::as_array) {
-        for item in items {
-            if item.get("type").and_then(Value::as_str) == Some("message") {
-                if let Some(content) = item.get("content").and_then(Value::as_array) {
-                    for part in content {
-                        if part.get("type").and_then(Value::as_str) == Some("output_text") {
-                            if let Some(text_value) = part.get("text").and_then(Value::as_str) {
-                                text.push_str(text_value);
-                            }
-                        }
-                    }
-                }
-            }
+    while let Some(token) = tokens.next().await {
+        let token = token?;
+        crate::chat_limits::append_response_token(&mut text, &token.token, PROVIDER)?;
+        if token.done {
+            return Ok(ChatToken {
+                token: text,
+                done: true,
+            });
         }
     }
-    Ok(ChatToken {
-        token: text,
-        done: true,
-    })
+    Err(super::sse::protocol_error(
+        PROVIDER,
+        "ChatGPT stream ended without response.completed",
+    ))
 }
 
 /// Parse the SIWC model catalog (`models[].slug`, `visibility == "list"`).
@@ -334,15 +295,9 @@ impl OpenAiChatGptProvider {
     async fn send_response_request(
         &self,
         body: &Value,
-        stream: bool,
         ctx: &LlmExecutionContext,
     ) -> Result<reqwest::Response, GlossError> {
         let url = format!("{BASE_URL}/responses");
-        let accept = if stream {
-            "text/event-stream"
-        } else {
-            "application/json"
-        };
         let mut force_refresh = false;
         let mut transient_attempts: u32 = 0;
         loop {
@@ -353,7 +308,7 @@ impl OpenAiChatGptProvider {
                 .post(&url)
                 .bearer_auth(&token.access_token)
                 .header("Content-Type", "application/json")
-                .header("Accept", accept)
+                .header("Accept", "text/event-stream")
                 .json(body)
                 .send();
             let response = tokio::select! {
@@ -458,21 +413,16 @@ impl LlmProvider for OpenAiChatGptProvider {
         ctx: LlmExecutionContext,
     ) -> Result<Pin<Box<dyn Stream<Item = Result<ChatToken, GlossError>> + Send>>, GlossError> {
         ctx.check_cancelled(PROVIDER, "before_request_build")?;
-        let stream = request.stream;
-        let body = build_responses_body(&request, stream);
-        let response = self.send_response_request(&body, stream, &ctx).await?;
-        if stream {
-            Ok(super::sse::response_stream(
-                response,
-                ctx,
-                PROVIDER,
-                parse_responses_stream_event,
-            ))
-        } else {
-            let body = super::bounded_json_response(PROVIDER, response, &ctx).await?;
-            let token = parse_responses_body(&body)?;
-            Ok(Box::pin(stream::iter(vec![Ok(token)])))
+        let body = build_responses_body(&request);
+        let response = self.send_response_request(&body, &ctx).await?;
+        let tokens =
+            super::sse::response_stream(response, ctx, PROVIDER, parse_responses_stream_event);
+        if request.stream {
+            return Ok(tokens);
         }
+        Ok(Box::pin(stream::iter([
+            Ok(collect_response(tokens).await?),
+        ])))
     }
 
     async fn health_check(&self) -> Result<bool, GlossError> {
@@ -487,7 +437,7 @@ impl LlmProvider for OpenAiChatGptProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::providers::ChatMessage;
+    use crate::providers::{test_http, ChatMessage};
 
     fn request() -> ChatRequest {
         ChatRequest {
@@ -518,7 +468,7 @@ mod tests {
 
     #[test]
     fn responses_body_sends_full_history_developer_role_and_no_unsupported_fields() {
-        let body = build_responses_body(&request(), true);
+        let body = build_responses_body(&request());
         assert_eq!(body["stream"], json!(true));
         assert_eq!(body["store"], json!(false));
         assert_eq!(body["model"], json!("gpt-account-model"));
@@ -555,9 +505,10 @@ mod tests {
             content: "policy".to_string(),
             images: None,
         }];
-        let body = build_responses_body(&req, false);
+        req.stream = false;
+        let body = build_responses_body(&req);
         assert_eq!(body["input"][0]["role"], json!("developer"));
-        assert_eq!(body["stream"], json!(false));
+        assert_eq!(body["stream"], json!(true));
     }
 
     #[test]
@@ -581,6 +532,90 @@ mod tests {
         .is_none());
     }
 
+    #[tokio::test]
+    async fn responses_stream_requires_completed_after_a_delta() {
+        let delta = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n";
+        let cases = [
+            (
+                "data: {\"type\":\"response.completed\"}\n\ndata: [DONE]\n\n",
+                None,
+            ),
+            ("data: [DONE]\n\n", Some("response.completed")),
+            ("", Some("Unexpected EOF")),
+            (
+                "data: {\"type\":\"response.failed\"}\n\n",
+                Some("ChatGPT response failed"),
+            ),
+            (
+                "data: {\"type\":\"response.incomplete\"}\n\n",
+                Some("ChatGPT response incomplete"),
+            ),
+        ];
+
+        for (end, expected_error) in cases {
+            let (url, server) =
+                test_http::respond("200 OK", format!("{delta}{end}").into_bytes(), "").await;
+            let response = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap()
+                .get(url)
+                .send()
+                .await
+                .unwrap();
+            let mut tokens = crate::providers::sse::response_stream(
+                response,
+                LlmExecutionContext::uncancellable(),
+                PROVIDER,
+                parse_responses_stream_event,
+            );
+            let first = tokens.next().await.unwrap().unwrap();
+            assert_eq!(first.token, "hello");
+            assert!(!first.done);
+            let terminal = tokens.next().await.unwrap();
+            if let Some(message) = expected_error {
+                assert!(terminal.unwrap_err().to_string().contains(message));
+            } else {
+                assert!(terminal.unwrap().done);
+            }
+            assert!(tokens.next().await.is_none());
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn collected_response_requires_completion_and_preserves_output_limit() {
+        let delta = |token: &str| {
+            Ok(ChatToken {
+                token: token.to_owned(),
+                done: false,
+            })
+        };
+        let completed = || {
+            Ok(ChatToken {
+                token: String::new(),
+                done: true,
+            })
+        };
+        let token = collect_response(stream::iter([delta("hello"), delta(" world"), completed()]))
+            .await
+            .unwrap();
+        assert_eq!(token.token, "hello world");
+        assert!(token.done);
+
+        let error = collect_response(stream::iter([delta("partial")]))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("response.completed"));
+
+        let limit = "x".repeat(crate::chat_limits::MAX_CHAT_RESPONSE_BYTES);
+        let error = collect_response(stream::iter([delta(&limit), delta("x"), completed()]))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("response_byte_limit"));
+    }
+
     #[test]
     fn sse_incomplete_failed_and_error_are_typed_failures() {
         let incomplete = parse_responses_stream_event(
@@ -599,29 +634,6 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("rate_limit"));
         assert!(parse_responses_stream_event("not json").is_err());
-    }
-
-    #[test]
-    fn non_stream_body_extracts_output_text_and_requires_completed_status() {
-        let body = json!({
-            "status": "completed",
-            "output": [
-                {"type": "reasoning", "summary": []},
-                {"type": "message", "content": [
-                    {"type": "output_text", "text": "Hello "},
-                    {"type": "output_text", "text": "world"}
-                ]}
-            ]
-        });
-        let token = parse_responses_body(&body).expect("completed body parses");
-        assert_eq!(token.token, "Hello world");
-        assert!(token.done);
-        let incomplete = parse_responses_body(&json!({
-            "status": "incomplete",
-            "incomplete_details": {"reason": "max_output_tokens"}
-        }))
-        .unwrap_err();
-        assert!(incomplete.to_string().contains("incomplete"));
     }
 
     #[test]

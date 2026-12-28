@@ -221,6 +221,45 @@
       },
       "response_family": "boolean"
     },
+    "chatgpt_oauth_sign_in": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "chatgptOauthSignIn",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "ChatGptOAuthStatus"
+    },
+    "chatgpt_oauth_sign_out": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "chatgptOauthSignOut",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "boolean"
+    },
+    "chatgpt_oauth_status": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "chatgptOauthStatus",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "ChatGptOAuthStatus"
+    },
     "check_external_tools": {
       "registered": true,
       "definition": "src-tauri/src/commands/settings.rs",

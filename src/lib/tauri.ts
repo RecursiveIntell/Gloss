@@ -38,6 +38,7 @@ import type {
   StudioOutput,
   StudioExportReceipt,
   StopChatResponseV1,
+  ChatGptOAuthStatus,
 } from "./types";
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -422,6 +423,18 @@ export async function updateProvider(
 
 export async function openProviderConsole(id: string): Promise<void> {
   return invoke("open_provider_console", { id });
+}
+
+export async function chatgptOauthSignIn(): Promise<ChatGptOAuthStatus> {
+  return invoke("chatgpt_oauth_sign_in");
+}
+
+export async function chatgptOauthSignOut(): Promise<boolean> {
+  return invoke("chatgpt_oauth_sign_out");
+}
+
+export async function chatgptOauthStatus(): Promise<ChatGptOAuthStatus> {
+  return invoke("chatgpt_oauth_status");
 }
 
 export async function testProvider(providerId: string): Promise<boolean> {

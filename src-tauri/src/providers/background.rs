@@ -125,7 +125,8 @@ pub fn background_provider_for_dispatch(
     let config =
         validate_background_dispatch(&app_db, model_setting_key, expected_url, expected_model)?;
     snapshot.commit()?;
-    super::build_provider(&config)
+    let secret_store = crate::provider_config_store::SecretStore::new(data_dir)?;
+    super::build_provider(&config, &secret_store)
 }
 
 #[cfg(test)]

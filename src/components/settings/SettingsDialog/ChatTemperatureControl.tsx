@@ -72,7 +72,9 @@ export function ChatTemperatureControl({ providerId }: { providerId: string }) {
         <p id="gloss-chat-temperature-unavailable" className="text-xs text-warning">
           {providerId === "anthropic"
             ? "Anthropic uses provider-managed temperature. This setting is not applied to Anthropic replies."
-            : "Select Ollama, OpenAI, or llama.cpp to use chat temperature control."}
+            : providerId === "openai-chatgpt"
+              ? "Sign in with ChatGPT does not accept temperature. This setting is not applied to ChatGPT plan replies."
+              : "Select Ollama, OpenAI, or llama.cpp to use chat temperature control."}
         </p>
       )}
       {error && <p id="gloss-chat-temperature-error" role="alert" className="text-xs text-error">{error}</p>}

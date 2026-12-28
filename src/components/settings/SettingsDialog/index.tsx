@@ -23,6 +23,7 @@ import type {
   MemoryBackendStatus,
   SemanticMemoryProfileStatus,
   SemanticMemoryLinkStatus,
+  ChatGptOAuthStatus,
 } from "../../../lib/types";
 import {
   AlertCircle,
@@ -502,6 +503,166 @@ function PhoneBridgeSection() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const UNSIGNED_CHATGPT: ChatGptOAuthStatus = {
+  signed_in: false,
+  email: "",
+  subject: "",
+  plan_usage_enabled: false,
+  expires_at_ms: null,
+  client_id: "",
+};
+
+export function ChatGptOAuthSection() {
+  const { testProvider, refreshModels, loadProviders, loadSettings } = useSettingsStore();
+  const [status, setStatus] = useState<ChatGptOAuthStatus>(UNSIGNED_CHATGPT);
+  const [busy, setBusy] = useState(false);
+  const [testStatus, setTestStatus] = useState<TestStatus>("idle");
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.chatgptOauthStatus()
+      .then((next) => { if (!cancelled) setStatus(next); })
+      .catch(() => { if (!cancelled) setStatus(UNSIGNED_CHATGPT); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (testStatus !== "success" && testStatus !== "error") return;
+    const timeout = setTimeout(() => setTestStatus("idle"), 3000);
+    return () => clearTimeout(timeout);
+  }, [testStatus]);
+
+  const handleSignIn = async () => {
+    if (busy) return;
+    setBusy(true);
+    setTestStatus("idle");
+    try {
+      const next = await api.chatgptOauthSignIn();
+      setStatus(next);
+      await loadProviders();
+      await loadSettings();
+      if (next.plan_usage_enabled) await refreshModels("openai-chatgpt");
+      useToastStore.getState().addToast({
+        type: next.plan_usage_enabled ? "success" : "error",
+        title: next.plan_usage_enabled ? "ChatGPT connected" : "ChatGPT signed in without plan usage",
+        message: next.plan_usage_enabled
+          ? `${next.email || "ChatGPT account"} can use eligible plan models.`
+          : "Identity signed in, but chatgpt.tokens.use.direct was not granted. Sign in again and approve plan usage.",
+        duration: 5000,
+      });
+    } catch (error) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "ChatGPT sign-in failed",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 7000,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    setTestStatus("idle");
+    try {
+      const confirmed = await api.chatgptOauthSignOut();
+      setStatus(UNSIGNED_CHATGPT);
+      await loadProviders();
+      await loadSettings();
+      useToastStore.getState().addToast({
+        type: confirmed ? "success" : "error",
+        title: confirmed ? "ChatGPT signed out" : "ChatGPT signed out locally",
+        message: confirmed
+          ? "Remote revocation confirmed. Tokens were cleared; the client registration was kept."
+          : "Local tokens were cleared, but remote revocation was not confirmed.",
+        duration: 5000,
+      });
+    } catch (error) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "ChatGPT sign-out failed",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 7000,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTest = async () => {
+    if (busy || !status.signed_in || !status.plan_usage_enabled) return;
+    setTestStatus("testing");
+    const ok = await testProvider("openai-chatgpt");
+    if (ok) await refreshModels("openai-chatgpt");
+    setTestStatus(ok ? "success" : "error");
+    useToastStore.getState().addToast({
+      type: ok ? "success" : "error",
+      title: ok ? "ChatGPT Connected" : "ChatGPT Failed",
+      message: ok
+        ? "Provider accepted the connection test"
+        : "Check the ChatGPT session and that plan usage was granted",
+      duration: ok ? 3000 : 5000,
+    });
+  };
+
+  return (
+    <div className="space-y-2 rounded border border-border bg-bg-tertiary/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-text">OpenAI — Sign in with ChatGPT</p>
+        <button
+          onClick={() => { void handleTest().catch(() => {}); }}
+          disabled={busy || !status.signed_in || !status.plan_usage_enabled}
+          className="flex items-center gap-1.5 rounded bg-bg-tertiary px-2 py-1 text-xs text-text-secondary hover:bg-border hover:text-text disabled:opacity-50"
+        >
+          {testStatus === "testing" && <Loader2 className="h-3 w-3 animate-spin" />}
+          {testStatus === "success" && <Check className="h-3 w-3 text-success" />}
+          {testStatus === "error" && <AlertCircle className="h-3 w-3 text-error" />}
+          {testStatus === "idle" && <Server className="h-3 w-3" />}
+          {testStatus === "testing"
+            ? "Testing..."
+            : testStatus === "success"
+              ? "Connected"
+              : testStatus === "error"
+                ? "Failed"
+                : "Test saved connection"}
+        </button>
+      </div>
+      <p className="text-xs text-text-secondary">
+        Uses your eligible ChatGPT plan through the Responses API. This is not an API key and cannot
+        be pointed at a custom endpoint. Messages and included notebook context leave this device.
+      </p>
+      {status.signed_in ? (
+        <p className="text-xs text-text">
+          Signed in as {status.email || status.subject || "ChatGPT account"}
+          {status.plan_usage_enabled ? " · plan usage granted" : " · plan usage not granted"}
+        </p>
+      ) : (
+        <p className="text-xs text-text-muted">Not signed in</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => { void handleSignIn().catch(() => {}); }}
+          disabled={busy}
+          className="rounded bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Working…" : status.signed_in ? "Sign in again" : "Sign in with ChatGPT"}
+        </button>
+        <button
+          type="button"
+          onClick={() => { void handleSignOut().catch(() => {}); }}
+          disabled={busy || !status.signed_in}
+          className="rounded bg-bg-tertiary px-3 py-1.5 text-xs text-text-secondary hover:bg-border hover:text-text disabled:opacity-40"
+        >
+          Sign out
+        </button>
+      </div>
     </div>
   );
 }
@@ -1063,6 +1224,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
         { id: "openai", base_url_class: providerUrlClass(settings["openai_base_url"] || "https://api.openai.com/v1"), api_key_configured: settings["openai_api_key_configured"] === "1" },
         { id: "anthropic", base_url_class: providerUrlClass(settings["anthropic_base_url"] || "https://api.anthropic.com/v1"), api_key_configured: settings["anthropic_api_key_configured"] === "1" },
         { id: "llamacpp", base_url_class: providerUrlClass(settings["llamacpp_url"] || "http://localhost:8080/v1") },
+        { id: "openai-chatgpt", oauth: true, base_url_class: "official" },
       ],
     };
     try {
@@ -1172,6 +1334,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 settings={settings}
                 onSave={handleProviderSave}
               />
+              <ChatGptOAuthSection />
             </div>
             <label className="mt-3 flex items-center gap-2 text-xs text-text-secondary">
               <input

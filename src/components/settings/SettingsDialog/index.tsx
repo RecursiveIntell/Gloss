@@ -40,6 +40,7 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  Smartphone,
   TestTube2,
   Wrench,
   X,
@@ -107,7 +108,7 @@ export function settingsSectionId(title: string): string {
 }
 
 const SETTINGS_SECTIONS = [
-  "Providers", "Models", "Chat", "Memory & Retrieval", "Sources & Ingestion", "Summaries",
+  "Providers", "Phone & iPad", "Models", "Chat", "Memory & Retrieval", "Sources & Ingestion", "Summaries",
   "Vision & Media", "External Tools", "Diagnostics", "Experimental Features", "Release / Validation",
 ] as const;
 
@@ -115,13 +116,15 @@ function SettingsSection({
   title,
   icon,
   children,
+  className = "",
 }: {
   title: string;
   icon: React.ReactNode;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <section id={settingsSectionId(title)} className="scroll-mt-14 space-y-3 rounded-[var(--radius-lg)] border border-border bg-bg-primary/40 p-4">
+    <section id={settingsSectionId(title)} className={`scroll-mt-14 space-y-3 rounded-[var(--radius-lg)] border border-border bg-bg-primary/40 p-4 ${className}`.trim()}>
       <div className="flex items-center gap-2.5">
         <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-md)] bg-accent/12 text-accent">{icon}</span>
         <h3 className="text-[13px] font-semibold text-text">{title}</h3>
@@ -330,6 +333,174 @@ export function ProviderSection({
             )}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+function PhoneBridgeSection() {
+  const [status, setStatus] = useState<api.BridgeStatus | null>(null);
+  const [devices, setDevices] = useState<string[]>([]);
+  const [name, setName] = useState("iPad");
+  const [offer, setOffer] = useState<api.PairingOffer | null>(null);
+  const [pending, setPending] = useState<api.BridgePendingRequest[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    try {
+      const next = await api.bridgeStatus();
+      setStatus(next);
+      setDevices(await api.bridgeListDevices());
+      setPending(await api.bridgeListPending());
+    } catch (error) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "Phone access",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 5000,
+      });
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+    const id = window.setInterval(() => { void refresh(); }, 4000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+      await refresh();
+    } catch (error) {
+      useToastStore.getState().addToast({
+        type: "error",
+        title: "Phone access",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 7000,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 desktop-only">
+      <p className="text-xs text-text-secondary">
+        Pair a phone or iPad on your Tailscale network. Off by default. The long-lived token never
+        appears in a link; scan a QR code or approve a six-digit code.
+      </p>
+      <label className="flex items-center gap-2 text-xs text-text-secondary">
+        <input
+          type="checkbox"
+          checked={status?.enabled === true}
+          disabled={busy}
+          onChange={(e) => {
+            void run(async () => {
+              const next = await api.bridgeSetEnabled(e.target.checked);
+              setStatus(next);
+            });
+          }}
+          className="rounded border-border"
+        />
+        Allow phone and iPad access over Tailscale
+      </label>
+      {status?.url && <p className="text-xs text-text-muted break-all">{status.url}</p>}
+      {status?.problem && <p className="text-xs text-warning">{status.problem}</p>}
+      {status?.running ? (
+        <p className="text-xs text-success">Bridge is listening.</p>
+      ) : (
+        <p className="text-xs text-text-muted">Bridge is not listening.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label="Device name"
+          value={name}
+          disabled={busy}
+          onChange={(e) => setName(e.target.value)}
+          className="min-w-0 flex-1 rounded border border-border bg-bg-tertiary px-2 py-1.5 text-sm text-text"
+          placeholder="iPad"
+        />
+        <button
+          type="button"
+          disabled={busy || !status?.enabled}
+          onClick={() => {
+            void run(async () => {
+              setOffer(await api.bridgeOfferPairing(name.trim() || "iPad"));
+            });
+          }}
+          className="rounded bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent-hover disabled:opacity-40"
+        >
+          Show QR code
+        </button>
+      </div>
+      {offer && (
+        <div className="space-y-2 rounded border border-border bg-bg-tertiary/40 p-3">
+          <div className="mx-auto max-w-[260px]" dangerouslySetInnerHTML={{ __html: offer.qr_svg }} />
+          <p className="break-all text-[11px] text-text-muted">{offer.url}</p>
+          <p className="text-[11px] text-text-muted">Expires in {offer.expires_in_secs}s. Scan once.</p>
+        </div>
+      )}
+      {devices.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-text">Paired devices</p>
+          {devices.map((device) => (
+            <div key={device} className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-text-secondary">{device}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void run(async () => {
+                    await api.bridgeRevokeDevice(device);
+                  });
+                }}
+                className="rounded bg-bg-tertiary px-2 py-1 text-text-secondary hover:bg-border"
+              >
+                Revoke
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {pending.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-text">Waiting for approval</p>
+          {pending.map((request) => (
+            <div key={request.id} className="rounded border border-border bg-bg-tertiary/40 p-2 text-xs">
+              <p className="font-mono text-lg tracking-widest text-text">{request.code}</p>
+              <p className="text-text-secondary">{request.label}</p>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(async () => {
+                      await api.bridgeApproveRequest(request.id, request.label || name || "phone");
+                    });
+                  }}
+                  className="rounded bg-accent px-2 py-1 text-white"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void run(async () => {
+                      await api.bridgeDenyRequest(request.id);
+                    });
+                  }}
+                  className="rounded bg-bg-tertiary px-2 py-1 text-text-secondary"
+                >
+                  Deny
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -938,7 +1109,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               <button
                 key={title}
                 type="button"
-                className="shrink-0 rounded-full px-2.5 py-1 text-[11.5px] text-text-muted transition-colors hover:bg-bg-tertiary hover:text-text"
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] text-text-muted transition-colors hover:bg-bg-tertiary hover:text-text${title === "Phone & iPad" ? " desktop-only" : ""}`}
                 onClick={() => document.getElementById(settingsSectionId(title))?.scrollIntoView({ behavior: "smooth", block: "start" })}
               >
                 {title}
@@ -1035,6 +1206,10 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
                 </p>
               </div>
             </label>
+          </SettingsSection>
+
+          <SettingsSection title="Phone & iPad" icon={<Smartphone className="h-4 w-4" />} className="desktop-only">
+            <PhoneBridgeSection />
           </SettingsSection>
 
           <SettingsSection title="Models" icon={<Cpu className="h-4 w-4" />}>

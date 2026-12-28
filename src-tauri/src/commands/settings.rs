@@ -1801,6 +1801,86 @@ pub async fn check_external_tools(
     Ok(tools)
 }
 
+pub fn embedded_assets(app: &tauri::AppHandle) -> crate::bridge_server::AssetFn {
+    use std::sync::Arc;
+    let resolver = app.asset_resolver();
+    Arc::new(move |path: &str| {
+        resolver
+            .get(path.to_string())
+            .map(|a| (a.bytes.to_vec(), a.mime_type.to_string()))
+    })
+}
+
+#[tauri::command]
+pub async fn bridge_status(
+    state: State<'_, AppState>,
+) -> Result<crate::bridge_control::BridgeStatus, GlossError> {
+    let app_db = state
+        .app_db
+        .lock()
+        .map_err(|e| GlossError::Other(e.to_string()))?;
+    Ok(crate::bridge_control::status(&app_db))
+}
+
+#[tauri::command]
+pub async fn bridge_set_enabled(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<crate::bridge_control::BridgeStatus, GlossError> {
+    let app_db = state
+        .app_db
+        .lock()
+        .map_err(|e| GlossError::Other(e.to_string()))?;
+    if enabled {
+        crate::bridge_control::enable(&app_db, &state.data_dir, embedded_assets(&app))
+    } else {
+        crate::bridge_control::disable(&app_db)
+    }
+    .map_err(GlossError::Other)
+}
+
+#[tauri::command]
+pub async fn bridge_offer_pairing(
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<crate::bridge_control::PairingOffer, GlossError> {
+    let app_db = state
+        .app_db
+        .lock()
+        .map_err(|e| GlossError::Other(e.to_string()))?;
+    crate::bridge_control::offer_pairing(&app_db, &name).map_err(GlossError::Other)
+}
+
+#[tauri::command]
+pub async fn bridge_list_devices() -> Result<Vec<String>, GlossError> {
+    let shared = crate::bridge_control::shared_devices().map_err(GlossError::Other)?;
+    let reg = shared
+        .read()
+        .map_err(|_| GlossError::Other("device registry lock poisoned".into()))?;
+    Ok(reg.devices.iter().map(|d| d.name.clone()).collect())
+}
+
+#[tauri::command]
+pub async fn bridge_revoke_device(name: String) -> Result<bool, GlossError> {
+    crate::bridge_control::revoke(&name).map_err(GlossError::Other)
+}
+
+#[tauri::command]
+pub async fn bridge_list_pending() -> Result<Vec<crate::bridge::RequestView>, GlossError> {
+    Ok(crate::bridge_control::pending_requests())
+}
+
+#[tauri::command]
+pub async fn bridge_approve_request(id: String, name: String) -> Result<(), GlossError> {
+    crate::bridge_control::approve_request(&id, &name).map_err(GlossError::Other)
+}
+
+#[tauri::command]
+pub async fn bridge_deny_request(id: String) -> Result<bool, GlossError> {
+    Ok(crate::bridge_control::deny_request(&id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{restore_memory_profile_settings, snapshot_memory_profile_settings, MemoryProfile};

@@ -356,7 +356,9 @@ pub fn migrate_app_db(conn: &Connection) -> rusqlite::Result<()> {
          INSERT OR IGNORE INTO settings (key, value) VALUES ('generation_top_k', '');
          INSERT OR IGNORE INTO settings (key, value) VALUES ('generation_min_p', '');
          INSERT OR IGNORE INTO settings (key, value) VALUES ('generation_repeat_penalty', '');
-         INSERT OR IGNORE INTO settings (key, value) VALUES ('chunk_target_tokens', '1100');",
+         INSERT OR IGNORE INTO settings (key, value) VALUES ('chunk_target_tokens', '1100');
+         INSERT OR IGNORE INTO settings (key, value) VALUES ('bridge_enabled', '0');
+         INSERT OR IGNORE INTO settings (key, value) VALUES ('bridge_port', '8444');",
     )?;
 
     ensure_provider_rows(conn)?;

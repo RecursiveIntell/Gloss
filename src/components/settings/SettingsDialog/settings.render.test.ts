@@ -82,6 +82,11 @@ vi.mock('../../../lib/events', () => ({ onEmbeddingModelStatus: (callback: typeo
 vi.mock('../../../lib/tauri', () => ({
   memoryBackendStatus: vi.fn(), semanticMemoryLinkStatus: vi.fn(), getSemanticMemoryProfileStatus: vi.fn(),
   semanticMemoryBackfillNotebook: vi.fn(), openProviderConsole: vi.fn(),
+  bridgeStatus: vi.fn(async () => ({ enabled: false, running: false, url: null, devices: [], problem: null })),
+  bridgeListPending: vi.fn(async () => []),
+  bridgeListDevices: vi.fn(async () => []),
+  bridgeSetEnabled: vi.fn(), bridgeOfferPairing: vi.fn(), bridgeRevokeDevice: vi.fn(),
+  bridgeApproveRequest: vi.fn(), bridgeDenyRequest: vi.fn(),
 }));
 
 const memory = (overrides: Partial<MemoryBackendStatus> = {}): MemoryBackendStatus => ({

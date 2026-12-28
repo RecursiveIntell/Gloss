@@ -1062,3 +1062,26 @@ button.gloss-status-item:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+html.phone .desktop-only {
+  display: none !important;
+}
+
+@supports (height: 100dvh) {
+  html.phone {
+    min-height: 100dvh;
+  }
+}
+
+@media (pointer: coarse) {
+  html.phone button,
+  html.phone [role="button"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  html.phone input,
+  html.phone textarea,
+  html.phone select {
+    font-size: 16px;
+  }
+}

@@ -858,7 +858,7 @@ async fn run_studio_llm(
     )
     .await?;
 
-    let provider = build_provider(&config)
+    let provider = build_provider(&config, &state.secret_store)
         .map_err(|e| studio_provider_error(attempt_id, &e.to_string(), 0))?;
     let request = ChatRequest {
         model: model.clone(),

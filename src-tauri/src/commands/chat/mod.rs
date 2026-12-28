@@ -977,6 +977,15 @@ pub(crate) fn provider_decoding_capability(
             supports_min_p: false,
             supports_repeat_penalty: false,
         },
+        providers::ProviderType::OpenAiChatGpt => ProviderDecodingCapabilityV1 {
+            // The Sign in with ChatGPT Responses route rejects sampling
+            // controls, so the adapter never sends them.
+            supports_temperature: false,
+            supports_top_p: false,
+            supports_top_k: false,
+            supports_min_p: false,
+            supports_repeat_penalty: false,
+        },
     }
 }
 
@@ -3038,7 +3047,10 @@ pub async fn send_message(
         // retrieval owns the DB lock and receives only precomputed variants.
         // Provider construction uses this turn's already-resolved config and
         // remains fail-open if construction or rewriting is unavailable.
-        let rewrite_provider = match crate::providers::build_provider(&provider_config) {
+        let rewrite_provider = match crate::providers::build_provider(
+            &provider_config,
+            &state.secret_store,
+        ) {
             Ok(provider) => Some(provider),
             Err(error) => {
                 tracing::warn!(error = %error, "query rewrite provider unavailable; using original query");
@@ -3593,7 +3605,7 @@ pub async fn send_message(
     };
 
     // Construct the provider outside any lock (provider_config was extracted above)
-    let provider = match providers::build_provider(&provider_config) {
+    let provider = match providers::build_provider(&provider_config, &state.secret_store) {
         Ok(provider) => provider,
         Err(err) => {
             state.finish_active_chat_attempt(&notebook_id, &conversation_id, &attempt_id);
@@ -3723,7 +3735,7 @@ pub async fn debug_chat_provider_smoke(
         },
     );
 
-    let provider = providers::build_provider(&config)?;
+    let provider = providers::build_provider(&config, &state.secret_store)?;
     let request = ChatRequest {
         model: model.clone(),
         system_prompt: None,

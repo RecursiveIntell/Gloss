@@ -79,7 +79,8 @@ export function ChatPanel({ notebookId }: ChatPanelProps) {
   const cloudProvider = settings.default_provider === "openai" ? "OpenAI"
     : settings.default_provider === "anthropic" ? "Anthropic"
     : settings.default_provider === "gemini" ? "Google Gemini"
-    : settings.default_provider === "grok" ? "Grok" : null;
+    : settings.default_provider === "grok" ? "Grok"
+    : settings.default_provider === "openai-chatgpt" ? "OpenAI — ChatGPT" : null;
   const providerNoticeId = cloudProvider ? "gloss-chat-provider-notice" : undefined;
   const refreshModels = useSettingsStore((s: SettingsStoreState) => s.refreshModels);
   const modelsLoading = useSettingsStore((s: SettingsStoreState) => s.loading);

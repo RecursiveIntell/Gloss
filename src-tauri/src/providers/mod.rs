@@ -3,9 +3,11 @@ mod background;
 pub use background::{
     background_provider_for_dispatch, model_has_vision_capability, validate_background_dispatch,
 };
+pub mod chatgpt_oauth;
 pub mod llamacpp;
 pub mod ollama;
 pub mod openai;
+pub mod openai_chatgpt;
 mod sse;
 #[cfg(test)]
 mod test_http;
@@ -73,6 +75,7 @@ pub enum ProviderType {
     Gemini,
     Grok,
     LlamaCpp,
+    OpenAiChatGpt,
 }
 
 impl ProviderType {
@@ -84,6 +87,7 @@ impl ProviderType {
             ProviderType::Gemini => "gemini",
             ProviderType::Grok => "grok",
             ProviderType::LlamaCpp => "llamacpp",
+            ProviderType::OpenAiChatGpt => "openai-chatgpt",
         }
     }
 
@@ -95,6 +99,7 @@ impl ProviderType {
             "gemini" => Some(ProviderType::Gemini),
             "grok" => Some(ProviderType::Grok),
             "llamacpp" => Some(ProviderType::LlamaCpp),
+            "openai-chatgpt" => Some(ProviderType::OpenAiChatGpt),
             _ => None,
         }
     }
@@ -105,7 +110,7 @@ impl ProviderType {
             ProviderType::Anthropic => Some("anthropic_api_key"),
             ProviderType::Gemini => Some("gemini_api_key"),
             ProviderType::Grok => Some("grok_api_key"),
-            ProviderType::Ollama | ProviderType::LlamaCpp => None,
+            ProviderType::Ollama | ProviderType::LlamaCpp | ProviderType::OpenAiChatGpt => None,
         }
     }
 
@@ -117,6 +122,7 @@ impl ProviderType {
             ProviderType::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
             ProviderType::Grok => "https://api.x.ai/v1",
             ProviderType::LlamaCpp => "http://localhost:8080/v1",
+            ProviderType::OpenAiChatGpt => "https://api.openai.com/v1",
         }
     }
 }
@@ -502,6 +508,14 @@ fn validate_base_url_inner(
                 )
                 }
             }
+            ProviderType::OpenAiChatGpt => (
+                parsed.as_str().trim_end_matches('/')
+                    == ProviderType::OpenAiChatGpt.default_base_url(),
+                "cloud_default",
+                "OpenAI — Sign in with ChatGPT is restricted to https://api.openai.com/v1",
+                true,
+                false,
+            ),
         };
     if !allowed {
         return Err(GlossError::Config(format!(
@@ -792,9 +806,16 @@ fn redact_url_for_error(url: &str) -> String {
 }
 
 /// Construct a boxed LlmProvider from a config.
-pub fn build_provider(config: &ProviderConfig) -> Result<Box<dyn LlmProvider>, GlossError> {
+pub fn build_provider(
+    config: &ProviderConfig,
+    secret_store: &SecretStore,
+) -> Result<Box<dyn LlmProvider>, GlossError> {
     let shared_client = build_shared_client()?;
     match config.provider_type {
+        ProviderType::OpenAiChatGpt => Ok(Box::new(openai_chatgpt::OpenAiChatGptProvider::new(
+            shared_client.clone(),
+            secret_store.clone(),
+        ))),
         ProviderType::OpenAI
         | ProviderType::Anthropic
         | ProviderType::Gemini
@@ -981,6 +1002,7 @@ pub struct ModelRegistry {
     pub gemini: Option<openai::OpenAIProvider>,
     pub grok: Option<openai::OpenAIProvider>,
     pub llamacpp: Option<llamacpp::LlamaCppProvider>,
+    pub openai_chatgpt: Option<openai_chatgpt::OpenAiChatGptProvider>,
     pub cached_models: Vec<ModelInfo>,
 }
 
@@ -1086,6 +1108,15 @@ impl ModelRegistry {
             })
             .map(|base_url| llamacpp::LlamaCppProvider::new(&base_url, shared_client.clone()));
 
+        let openai_chatgpt = provider_row(&providers, ProviderType::OpenAiChatGpt)
+            .filter(|row| row.enabled)
+            .map(|_| {
+                openai_chatgpt::OpenAiChatGptProvider::new(
+                    shared_client.clone(),
+                    secret_store.clone(),
+                )
+            });
+
         let cached_models = app_db
             .get_all_models()?
             .into_iter()
@@ -1108,6 +1139,7 @@ impl ModelRegistry {
             gemini,
             grok,
             llamacpp,
+            openai_chatgpt,
             cached_models,
         })
     }
@@ -1126,6 +1158,9 @@ impl ModelRegistry {
                     ProviderType::Gemini => self.gemini.as_ref().map(|p| p as &dyn LlmProvider),
                     ProviderType::Grok => self.grok.as_ref().map(|p| p as &dyn LlmProvider),
                     ProviderType::LlamaCpp => self.llamacpp.as_ref().map(|p| p as &dyn LlmProvider),
+                    ProviderType::OpenAiChatGpt => {
+                        self.openai_chatgpt.as_ref().map(|p| p as &dyn LlmProvider)
+                    }
                 };
             }
         }
@@ -1200,6 +1235,15 @@ impl ModelRegistry {
             match llamacpp.list_models().await {
                 Ok(models) => all_models.extend(models),
                 Err(e) => tracing::warn!("Failed to refresh llama.cpp models: {}", e),
+            }
+        }
+        if let Some(ref openai_chatgpt) = self.openai_chatgpt {
+            match openai_chatgpt.list_models().await {
+                Ok(models) => all_models.extend(models),
+                Err(e) => tracing::warn!(
+                    provider = openai_chatgpt.provider_type().as_str(),
+                    "Failed to refresh models: {e}"
+                ),
             }
         }
         self.cached_models = all_models.clone();
@@ -2019,6 +2063,11 @@ mod tests {
                     ProviderType::LlamaCpp => {
                         Box::new(llamacpp::LlamaCppProvider::new(&url, client))
                     }
+                    ProviderType::OpenAiChatGpt => {
+                        panic!(
+                            "openai-chatgpt uses the Responses API and is not a chat-completions fixture"
+                        )
+                    }
                 };
                 let error = match tokio::time::timeout(
                     Duration::from_secs(2),
@@ -2428,6 +2477,9 @@ mod model_list_boundary_tests {
                 Box::new(anthropic::AnthropicProvider::new(url, "fixture", client))
             }
             ProviderType::LlamaCpp => Box::new(llamacpp::LlamaCppProvider::new(url, client)),
+            ProviderType::OpenAiChatGpt => panic!(
+                "openai-chatgpt uses the Responses API and is not a chat-completions fixture"
+            ),
         }
     }
     #[test]
@@ -2451,6 +2503,17 @@ mod model_list_boundary_tests {
             ProviderType::Gemini.api_key_setting_key(),
             ProviderType::Grok.api_key_setting_key()
         );
+        let chatgpt = ProviderType::OpenAiChatGpt;
+        let official = chatgpt.default_base_url();
+        assert!(validate_provider_base_url(chatgpt, official, false, false).is_ok());
+        assert!(chatgpt.api_key_setting_key().is_none());
+        for rejected in [
+            "https://api.openai.com/v1/other",
+            "http://127.0.0.1:1234/v1",
+            ProviderType::Grok.default_base_url(),
+        ] {
+            assert!(validate_provider_base_url(chatgpt, rejected, true, true).is_err());
+        }
     }
 
     #[tokio::test]

@@ -379,7 +379,9 @@ fn ensure_provider_rows(conn: &Connection) -> rusqlite::Result<()> {
          INSERT OR IGNORE INTO providers (id, enabled, base_url)
          VALUES ('gemini', 0, 'https://generativelanguage.googleapis.com/v1beta/openai');
          INSERT OR IGNORE INTO providers (id, enabled, base_url)
-         VALUES ('grok', 0, 'https://api.x.ai/v1');",
+         VALUES ('grok', 0, 'https://api.x.ai/v1');
+         INSERT OR IGNORE INTO providers (id, enabled, base_url)
+         VALUES ('openai-chatgpt', 0, 'https://api.openai.com/v1');",
     )
 }
 

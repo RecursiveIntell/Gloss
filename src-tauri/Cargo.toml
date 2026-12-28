@@ -52,7 +52,7 @@ serde_json = "1"
 toml = "0.8"
 
 # === HTTP (for Ollama provider) ===
-reqwest = { version = "0.13", features = ["json", "stream", "rustls", "blocking"] }
+reqwest = { version = "0.13", features = ["json", "stream", "rustls", "blocking", "form"] }
 
 # === Embeddings + Reranking ===
 # The runtime's canonical native path is Candle; the historical `fastembed`
@@ -96,6 +96,10 @@ aes-gcm = "0.11"
 zeroize = { version = "1", features = ["derive"] }
 tempfile = "3"
 hex = "0.4"
+ring = "0.17"
+getrandom = "0.2"
+subtle = "2.6"
+url = "2.5"
 libc = "0.2"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

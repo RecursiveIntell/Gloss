@@ -87,6 +87,10 @@ vi.mock('../../../lib/tauri', () => ({
   bridgeListDevices: vi.fn(async () => []),
   bridgeSetEnabled: vi.fn(), bridgeOfferPairing: vi.fn(), bridgeRevokeDevice: vi.fn(),
   bridgeApproveRequest: vi.fn(), bridgeDenyRequest: vi.fn(),
+  chatgptOauthStatus: vi.fn(async () => ({
+    signed_in: false, email: '', subject: '', plan_usage_enabled: false, expires_at_ms: null, client_id: '',
+  })),
+  chatgptOauthSignIn: vi.fn(), chatgptOauthSignOut: vi.fn(),
 }));
 
 const memory = (overrides: Partial<MemoryBackendStatus> = {}): MemoryBackendStatus => ({

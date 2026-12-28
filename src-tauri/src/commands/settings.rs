@@ -451,7 +451,7 @@ pub async fn test_provider(
         providers::provider_config_from_db(&app_db, &state.secret_store, provider_type)?
     };
 
-    let provider = providers::build_provider(&config)?;
+    let provider = providers::build_provider(&config, &state.secret_store)?;
     provider.health_check().await
 }
 
@@ -481,7 +481,7 @@ pub async fn test_provider_model(
         providers::provider_config_from_db(&app_db, &state.secret_store, provider_type)?
     };
 
-    let provider = providers::build_provider(&config)?;
+    let provider = providers::build_provider(&config, &state.secret_store)?;
 
     let provider_healthy = match provider.health_check().await {
         Ok(ok) => ok,
@@ -591,7 +591,7 @@ pub async fn refresh_models(
     let mut refreshed_models = Vec::new();
     let mut failed_providers = Vec::new();
     for config in &configs {
-        let provider = providers::build_provider(config)?;
+        let provider = providers::build_provider(config, &state.secret_store)?;
         match provider.list_models().await {
             Ok(models) => refreshed_models.extend(models),
             Err(e) => {
@@ -1879,6 +1879,107 @@ pub async fn bridge_approve_request(id: String, name: String) -> Result<(), Glos
 #[tauri::command]
 pub async fn bridge_deny_request(id: String) -> Result<bool, GlossError> {
     Ok(crate::bridge_control::deny_request(&id))
+}
+
+/// Status of the OpenAI — Sign in with ChatGPT OAuth session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatGptOAuthStatus {
+    pub signed_in: bool,
+    pub email: String,
+    pub subject: String,
+    pub plan_usage_enabled: bool,
+    pub expires_at_ms: Option<i64>,
+    pub client_id: String,
+}
+
+fn chatgpt_oauth_status_from_record(
+    record: Option<crate::providers::chatgpt_oauth::ChatGptTokenRecord>,
+) -> ChatGptOAuthStatus {
+    match record {
+        Some(record) => ChatGptOAuthStatus {
+            signed_in: record.signed_in(),
+            plan_usage_enabled: record.signed_in() && record.has_direct_scope(),
+            email: record.email,
+            subject: record.subject,
+            expires_at_ms: Some(record.expires_at_ms),
+            client_id: record.client_id,
+        },
+        None => ChatGptOAuthStatus {
+            signed_in: false,
+            email: String::new(),
+            subject: String::new(),
+            plan_usage_enabled: false,
+            expires_at_ms: None,
+            client_id: String::new(),
+        },
+    }
+}
+
+/// Sign in to OpenAI — Sign in with ChatGPT via the SIWC loopback OAuth flow.
+#[tauri::command]
+pub async fn chatgpt_oauth_sign_in(
+    app_handle: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<ChatGptOAuthStatus, GlossError> {
+    use crate::providers::chatgpt_oauth::{self, ChatGptAuthError};
+    use tauri_plugin_opener::OpenerExt;
+
+    let client = crate::providers::build_shared_client()?;
+    let opener = app_handle.clone();
+    let record = chatgpt_oauth::sign_in(&state.secret_store, &client, move |url| {
+        opener.opener().open_url(url, None::<&str>).map_err(|_| {
+            ChatGptAuthError::new(
+                "chatgpt_browser_open_failed",
+                "Could not open the system browser for ChatGPT sign-in.",
+                false,
+            )
+        })
+    })
+    .await
+    .map_err(GlossError::from)?;
+
+    // The provider row stays disabled until an explicit sign-in exists; enable
+    // it now so the freshly authorized model catalog can be listed by the
+    // normal refresh path.
+    {
+        let app_db = state
+            .app_db
+            .lock()
+            .map_err(|e| GlossError::Other(e.to_string()))?;
+        app_db.update_provider("openai-chatgpt", true, None)?;
+    }
+    Ok(chatgpt_oauth_status_from_record(Some(record)))
+}
+
+/// Sign out of OpenAI — Sign in with ChatGPT (revoke remotely, clear tokens).
+/// Returns whether remote revocation was confirmed.
+#[tauri::command]
+pub async fn chatgpt_oauth_sign_out(state: State<'_, AppState>) -> Result<bool, GlossError> {
+    use crate::providers::chatgpt_oauth;
+
+    let client = crate::providers::build_shared_client()?;
+    let confirmed = chatgpt_oauth::sign_out(&state.secret_store, &client)
+        .await
+        .map_err(GlossError::from)?;
+    {
+        let app_db = state
+            .app_db
+            .lock()
+            .map_err(|e| GlossError::Other(e.to_string()))?;
+        app_db.update_provider("openai-chatgpt", false, None)?;
+    }
+    Ok(confirmed)
+}
+
+/// Get the current OpenAI — Sign in with ChatGPT OAuth status without network I/O.
+#[tauri::command]
+pub async fn chatgpt_oauth_status(
+    state: State<'_, AppState>,
+) -> Result<ChatGptOAuthStatus, GlossError> {
+    use crate::providers::chatgpt_oauth;
+
+    let record = chatgpt_oauth::status(&state.secret_store)?;
+    Ok(chatgpt_oauth_status_from_record(record))
 }
 
 #[cfg(test)]

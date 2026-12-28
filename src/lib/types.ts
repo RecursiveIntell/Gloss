@@ -569,6 +569,15 @@ export interface Provider {
   last_refreshed?: string;
 }
 
+export interface ChatGptOAuthStatus {
+  signed_in: boolean;
+  email: string;
+  subject: string;
+  plan_usage_enabled: boolean;
+  expires_at_ms: number | null;
+  client_id: string;
+}
+
 export interface FeatureFlagStatus {
   id: string;
   label: string;

@@ -16,14 +16,31 @@ These providers have fixed official HTTPS endpoints and share the existing
 Chat Completions transport. Existing OpenAI/Anthropic and local settings remain
 separate and retain their existing endpoint policy.
 
-## Account-based OAuth follow-up
+## OpenAI — Sign in with ChatGPT
+
+Settings → Providers includes **OpenAI — Sign in with ChatGPT** as a separate
+provider (`openai-chatgpt`). It is not an API key and cannot use a custom
+endpoint. Sign-in opens the system browser, completes PKCE on
+`http://127.0.0.1:<ephemeral>/auth/callback`, stores the token record in the
+existing local secret store, and enables the provider only after a successful
+session. Inference uses `POST https://api.openai.com/v1/responses` with
+`store=false` and `stream=true`. The OAuth bearer is never reused as a Chat
+Completions API key and never falls back to a paid OpenAI key.
+
+Identity sign-in alone is not enough: chat requires the
+`chatgpt.tokens.use.direct` grant. Sign out revokes the refresh token when
+possible and clears local tokens while keeping the client registration.
+Sampling controls are not sent on this route. A live streamed request with
+disposable text still needs the operator's ChatGPT account consent.
+
+## Other account-based OAuth follow-up
 
 A browser link to an API key portal is **not** OAuth, and identity sign-in
 alone does not grant inference. Do not ship a fake “Sign in to connect” button.
 
 | Provider | Supported route to validate |
 | --- | --- |
-| OpenAI | [Sign in with ChatGPT for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source). Eligible plan usage needs the documented registration and consent; add a separate Responses provider rather than using the OAuth token as a Chat Completions API key. |
+| OpenAI | Shipped as `openai-chatgpt` above. |
 | Anthropic | [Claude Platform Linked billing](https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing/set-up-your-app) is a beta and requires a registered Console app and backend identity. Identity-only sign-in is not Linked billing. Neither path implies reuse of Claude Code tokens in this transport. |
 | Google | [Gemini OAuth quickstart](https://aistudio.google.com/docs/oauth) requires a Google Cloud project with the API enabled and appropriate consent configuration. An ordinary Google identity or Gemini consumer subscription isn't a substitute. |
 | xAI | The documented [xAI API](https://docs.x.ai/developers/quickstart) uses API keys. No public general-purpose Grok consumer-login-to-inference flow was verified. |

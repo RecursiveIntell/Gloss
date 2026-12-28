@@ -99,7 +99,7 @@ hex = "0.4"
 libc = "0.2"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

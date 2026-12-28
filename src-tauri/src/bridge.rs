@@ -633,7 +633,7 @@ pub(crate) mod tests {
         hex::encode(
             test_signing_key()
                 .verifying_key()
-                .to_encoded_point(false)
+                .to_sec1_point(false)
                 .as_bytes(),
         )
     }
@@ -641,7 +641,7 @@ pub(crate) mod tests {
     /// A second, different valid key.
     pub fn other_test_key() -> String {
         let k = p256::ecdsa::SigningKey::from_slice(&[9u8; 32]).unwrap();
-        hex::encode(k.verifying_key().to_encoded_point(false).as_bytes())
+        hex::encode(k.verifying_key().to_sec1_point(false).as_bytes())
     }
 
     pub fn sign_hex(method: &str, path: &str, ts: u64, nonce: &str) -> String {
@@ -1092,7 +1092,7 @@ pub(crate) mod tests {
         let mut r = PendingRequests::default();
         for i in 0..MAX_PENDING_REQUESTS {
             let k = p256::ecdsa::SigningKey::from_slice(&[(i + 20) as u8; 32]).unwrap();
-            let key = hex::encode(k.verifying_key().to_encoded_point(false).as_bytes());
+            let key = hex::encode(k.verifying_key().to_sec1_point(false).as_bytes());
             r.create(&format!("{i:0>40}"), &key, "x", NOW).unwrap();
         }
         assert!(

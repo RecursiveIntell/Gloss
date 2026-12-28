@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { parseAssistantPayload } from "./chatEvidence";
+import { bridgeInvoke, isPhoneBridge } from "../bridge-client";
 import type {
   Notebook,
   Source,
@@ -38,6 +39,11 @@ import type {
   StudioExportReceipt,
   StopChatResponseV1,
 } from "./types";
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (isPhoneBridge()) return bridgeInvoke<T>(cmd, args ?? {});
+  return tauriInvoke<T>(cmd, args);
+}
 
 // === Notebooks ===
 
@@ -571,4 +577,57 @@ export async function getSemanticMemoryProfileStatus(
   sourceScope?: SourceScope | null
 ): Promise<SemanticMemoryProfileStatus> {
   return invoke("get_semantic_memory_profile_status", { notebookId, sourceScope });
+}
+
+export type BridgeStatus = {
+  enabled: boolean;
+  running: boolean;
+  url: string | null;
+  devices: string[];
+  problem: string | null;
+};
+
+export type PairingOffer = {
+  url: string;
+  qr_svg: string;
+  expires_in_secs: number;
+};
+
+export type BridgePendingRequest = {
+  id: string;
+  code: string;
+  label: string;
+  expires_in_secs: number;
+};
+
+export async function bridgeStatus(): Promise<BridgeStatus> {
+  return invoke("bridge_status");
+}
+
+export async function bridgeSetEnabled(enabled: boolean): Promise<BridgeStatus> {
+  return invoke("bridge_set_enabled", { enabled });
+}
+
+export async function bridgeOfferPairing(name: string): Promise<PairingOffer> {
+  return invoke("bridge_offer_pairing", { name });
+}
+
+export async function bridgeListDevices(): Promise<string[]> {
+  return invoke("bridge_list_devices");
+}
+
+export async function bridgeRevokeDevice(name: string): Promise<boolean> {
+  return invoke("bridge_revoke_device", { name });
+}
+
+export async function bridgeListPending(): Promise<BridgePendingRequest[]> {
+  return invoke("bridge_list_pending");
+}
+
+export async function bridgeApproveRequest(id: string, name: string): Promise<void> {
+  return invoke("bridge_approve_request", { id, name });
+}
+
+export async function bridgeDenyRequest(id: string): Promise<boolean> {
+  return invoke("bridge_deny_request", { id });
 }

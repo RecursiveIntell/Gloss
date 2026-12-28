@@ -101,6 +101,110 @@
       },
       "response_family": "string"
     },
+    "bridge_approve_request": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeApproveRequest",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": ["id", "name"]
+      },
+      "response_family": "void"
+    },
+    "bridge_deny_request": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeDenyRequest",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": ["id"]
+      },
+      "response_family": "boolean"
+    },
+    "bridge_list_devices": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeListDevices",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "string[]"
+    },
+    "bridge_list_pending": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeListPending",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "BridgePendingRequest[]"
+    },
+    "bridge_offer_pairing": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeOfferPairing",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": ["name"]
+      },
+      "response_family": "PairingOffer"
+    },
+    "bridge_revoke_device": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeRevokeDevice",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": ["name"]
+      },
+      "response_family": "boolean"
+    },
+    "bridge_set_enabled": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeSetEnabled",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "camelCase",
+        "fields": ["enabled"]
+      },
+      "response_family": "BridgeStatus"
+    },
+    "bridge_status": {
+      "registered": true,
+      "definition": "src-tauri/src/commands/settings.rs",
+      "error_family": "GlossError",
+      "wrapper": "bridgeStatus",
+      "caller_count": 1,
+      "operator_only": false,
+      "request": {
+        "casing": "none",
+        "fields": []
+      },
+      "response_family": "BridgeStatus"
+    },
     "cancel_studio_generation": {
       "registered": true,
       "definition": "src-tauri/src/commands/studio.rs",

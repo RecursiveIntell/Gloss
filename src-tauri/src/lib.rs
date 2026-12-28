@@ -1,3 +1,7 @@
+mod bridge;
+mod bridge_control;
+mod bridge_routes;
+mod bridge_server;
 mod chat_limits;
 mod commands;
 mod db;
@@ -232,6 +236,14 @@ pub fn run_inner() -> tauri::Result<()> {
             commands::settings::repair_and_set_memory_profile,
             commands::settings::get_semantic_memory_profile_status,
             commands::settings::check_external_tools,
+            commands::settings::bridge_status,
+            commands::settings::bridge_set_enabled,
+            commands::settings::bridge_offer_pairing,
+            commands::settings::bridge_list_devices,
+            commands::settings::bridge_revoke_device,
+            commands::settings::bridge_list_pending,
+            commands::settings::bridge_approve_request,
+            commands::settings::bridge_deny_request,
         ])
         .run(tauri::generate_context!())
 }
